@@ -1,0 +1,120 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="container py-4">
+    
+    <!-- Header & Back Button -->
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <a href="/admin/dashboard" class="btn btn-sm btn-outline-secondary mb-2">
+                <i class="bi bi-arrow-left"></i> Back to Dashboard
+            </a>
+            <h3 class="fw-bold mb-0">Ticket #{{ ticket.id }} Details</h3>
+        </div>
+        <div>
+            {% if ticket.status == 'Pending Assignment' %}
+                <span class="badge bg-warning text-dark fs-6 px-3 py-2">{{ ticket.status }}</span>
+            {% elif ticket.status == 'In Progress' %}
+                <span class="badge bg-primary fs-6 px-3 py-2">{{ ticket.status }}</span>
+            {% elif ticket.status == 'Closed' %}
+                <span class="badge bg-success fs-6 px-3 py-2">{{ ticket.status }}</span>
+            {% else %}
+                <span class="badge bg-secondary fs-6 px-3 py-2">{{ ticket.status }}</span>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="row g-4">
+        <!-- Main Ticket Information -->
+        <div class="col-lg-8">
+            <div class="card shadow-sm border-0 rounded-3 mb-4">
+                <div class="card-header bg-white border-bottom py-3">
+                    <h5 class="mb-0 fw-bold">{{ ticket.subject }}</h5>
+                </div>
+                <div class="card-body p-4">
+                    <h6 class="text-muted mb-2">Description</h6>
+                    <p class="mb-4" style="white-space: pre-wrap;">{{ ticket.description }}</p>
+                    
+                    {% if ticket.solution %}
+                    <hr class="text-muted">
+                    <h6 class="text-muted mb-2 mt-3">Solution Provided</h6>
+                    <p class="mb-0" style="white-space: pre-wrap;">{{ ticket.solution }}</p>
+                    {% endif %}
+                    
+                    {% if ticket.remarks %}
+                    <div class="alert alert-light border mt-4 mb-0">
+                        <strong>Remarks:</strong> {{ ticket.remarks }}
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        <!-- Sidebar Details -->
+        <div class="col-lg-4">
+            <div class="card shadow-sm border-0 rounded-3 mb-4">
+                <div class="card-body p-4">
+                    <h6 class="fw-bold border-bottom pb-2 mb-3">Ticket Information</h6>
+                    
+                    <div class="mb-3">
+                        <small class="text-muted d-block">Ticket Type</small>
+                        <span class="fw-semibold">{{ ticket.ticket_type or 'N/A' }}</span>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <small class="text-muted d-block">Assigned IT Group</small>
+                        <span class="badge bg-secondary">{{ ticket.assigned_group or 'General' }}</span>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <small class="text-muted d-block">Report Date</small>
+                        <span class="fw-semibold">{{ ticket.report_date }}</span>
+                    </div>
+
+                    {% if ticket.closed_date %}
+                    <div class="mb-3">
+                        <small class="text-muted d-block">Closed Date</small>
+                        <span class="fw-semibold">{{ ticket.closed_date }}</span>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+
+            <!-- People Involved -->
+            <div class="card shadow-sm border-0 rounded-3">
+                <div class="card-body p-4">
+                    <h6 class="fw-bold border-bottom pb-2 mb-3">People</h6>
+                    
+                    <div class="mb-4">
+                        <small class="text-muted d-block mb-1">Requester</small>
+                        <div class="d-flex align-items-center">
+                            <i class="bi bi-person-circle fs-4 text-secondary me-2"></i>
+                            <div>
+                                <div class="fw-semibold">{{ ticket.requester_name or 'Unknown User' }}</div>
+                                <small class="text-muted">{{ ticket.requester_email }}</small>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div>
+                        <small class="text-muted d-block mb-1">Assigned Technician</small>
+                        {% if ticket.tech_name %}
+                            <div class="d-flex align-items-center">
+                                <i class="bi bi-person-gear fs-4 text-primary me-2"></i>
+                                <div>
+                                    <div class="fw-semibold">{{ ticket.tech_name }}</div>
+                                    <small class="text-muted">{{ ticket.tech_email }}</small>
+                                </div>
+                            </div>
+                        {% else %}
+                            <span class="badge bg-warning text-dark">
+                                <i class="bi bi-exclamation-triangle-fill me-1"></i> Unassigned
+                            </span>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

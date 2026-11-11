@@ -1,0 +1,211 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="container-fluid px-4 py-4">
+
+    <!-- Flash Messages -->
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for category, message in messages %}
+          <div class="alert alert-{{ category }} alert-dismissible fade show mb-4 py-2 px-3 small" role="alert">
+            {{ message }}
+            <button type="button" class="btn-close py-2" data-bs-dismiss="alert" aria-label="Close"></button>
+          </div>
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+    
+    <!-- Page Header & Bulk Purge Card -->
+    <div class="row align-items-center mb-4 g-3">
+        <div class="col-md-6">
+            <h3 class="fw-bold mb-1">Master Ticket History Log</h3>
+            <p class="text-muted mb-0">Review past ticket resolutions and maintain system database health.</p>
+        </div>
+        <div class="col-md-6 text-md-end">
+            <!-- Bulk Purge Retention Tool -->
+            <button class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#bulkPurgeModal">
+                <i class="bi bi-trash3-fill me-1"></i> Bulk Maintenance Purge
+            </button>
+        </div>
+    </div>
+
+    <!-- Search and Controls -->
+    <div class="card shadow-sm border-0 rounded-3 mb-4">
+        <div class="card-body p-3">
+            <div class="row g-2 align-items-center">
+                <div class="col-md-5">
+                    <input type="text" id="searchInput" class="form-control" placeholder="Search by ticket ID, subject, solution, requester, or tech..." onkeyup="filterHistory()">
+                </div>
+                <div class="col-md-3">
+                    <select id="statusFilter" class="form-select shadow-sm" onchange="filterHistory()">
+                        <option value="ALL">All Historical Statuses</option>
+                        <option value="Closed">Closed</option>
+                        <option value="Cancel">Canceled</option>
+                    </select>
+                </div>
+                <div class="col-md-4 text-md-end text-muted small">
+                    Total Archived Records: <strong>{{ tickets|length }}</strong>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Master History Table -->
+    <div class="card shadow-sm border-0 rounded-3">
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0" id="historyTable">
+                    <thead class="table-light">
+                        <tr>
+                            <th class="ps-3">ID</th>
+                            <th>Subject & Type</th>
+                            <th>Requester</th>
+                            <th>Assigned Tech</th>
+                            <th>Status</th>
+                            <th>Solution Summary</th>
+                            <th>Report Date</th>
+                            <th class="text-end pe-3">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% if tickets %}
+                            {% for t in tickets %}
+                            <tr data-status="{{ t.status }}">
+                                <td class="ps-3 fw-bold text-secondary">#{{ t.id }}</td>
+                                <td>
+                                    <div class="fw-semibold text-dark">{{ t.subject }}</div>
+                                    <small class="text-muted">{{ t.ticket_type or 'General' }}</small>
+                                </td>
+                                <td>
+                                    <div>{{ t.requester_name or 'Unknown' }}</div>
+                                    <small class="text-muted">{{ t.requester_email }}</small>
+                                </td>
+                                <td>
+                                    {% if t.tech_name %}
+                                        <span class="badge bg-light text-dark border">
+                                            <i class="bi bi-person-fill me-1"></i>{{ t.tech_name }}
+                                        </span>
+                                    {% else %}
+                                        <span class="badge bg-light text-muted border">None</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    {% if t.status == 'Closed' %}
+                                        <span class="badge bg-dark">Closed</span>
+                                    {% else %}
+                                        <span class="badge bg-secondary">{{ t.status }}</span>
+                                    {% endif %}
+                                </td>
+                                <td style="max-width: 250px;">
+                                    <div class="text-truncate text-muted small">
+                                        {{ t.solution or 'No solution text logged.' }}
+                                    </div>
+                                </td>
+                                <td class="small text-muted">{{ t.report_date.strftime('%Y-%m-%d') if t.report_date else 'N/A' }}</td>
+                                <td class="text-end pe-3">
+                                    <div class="btn-group btn-group-sm">
+                                        <a href="/admin/tickets/{{ t.id }}" class="btn btn-outline-primary" title="View Full Record">
+                                            <i class="bi bi-eye"></i>
+                                        </a>
+                                        <button class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#singlePurgeModal{{ t.id }}" title="Purge Record">
+                                            <i class="bi bi-trash"></i>
+                                        </button>
+                                    </div>
+
+                                    <!-- Single Ticket Purge Modal -->
+                                    <div class="modal fade text-start" id="singlePurgeModal{{ t.id }}" tabindex="-1" aria-hidden="true">
+                                        <div class="modal-dialog modal-dialog-centered">
+                                            <div class="modal-content">
+                                                <div class="modal-header border-0">
+                                                    <h5 class="modal-title fw-bold text-danger"><i class="bi bi-exclamation-triangle-fill me-2"></i> Confirm Purge</h5>
+                                                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                                                </div>
+                                                <div class="modal-body">
+                                                    Are you sure you want to permanently delete ticket <strong>#{{ t.id }} - {{ t.subject }}</strong>?
+                                                    <p class="text-muted small mt-2 mb-0">This action cannot be undone and will remove the record permanently from the database.</p>
+                                                </div>
+                                                <div class="modal-footer border-0">
+                                                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                                                    <form action="/admin/tickets/{{ t.id }}/purge" method="POST" class="d-inline">
+                                                        <button type="submit" class="btn btn-danger">Permanently Purge</button>
+                                                    </form>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        {% else %}
+                            <tr>
+                                <td colspan="8" class="text-center py-4 text-muted">
+                                    No archived tickets found in the history log.
+                                </td>
+                            </tr>
+                        {% endif %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Bulk Purge Retention Modal -->
+<div class="modal fade" id="bulkPurgeModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form action="/admin/tickets/purge-bulk" method="POST">
+                <div class="modal-header border-0">
+                    <h5 class="modal-title fw-bold text-danger"><i class="bi bi-shield-exclamation me-2"></i> Automated Bulk Maintenance</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="text-muted small">Select a data retention period. All closed or cancelled tickets older than your chosen threshold will be permanently deleted from the database.</p>
+                    
+                    <div class="mb-3">
+                        <label for="days" class="form-label fw-semibold">Purge tickets older than:</label>
+                        <select name="days" id="days" class="form-select" required>
+                            <option value="30">30 Days (1 Month)</option>
+                            <option value="90">90 Days (3 Months)</option>
+                            <option value="180">180 Days (6 Months)</option>
+                            <option value="365" selected>365 Days (1 Year)</option>
+                            <option value="730">730 Days (2 Years)</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="modal-footer border-0">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-danger">Execute Maintenance Purge</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Live Dual-Filter JS -->
+<script>
+    function filterHistory() {
+        const searchInput = document.getElementById("searchInput").value.toUpperCase();
+        const statusFilter = document.getElementById("statusFilter").value;
+        const table = document.getElementById("historyTable");
+        const trs = table.getElementsByTagName("tr");
+
+        for (let i = 1; i < trs.length; i++) {
+            // Skip the "No archived tickets found" fallback row
+            if (trs[i].cells.length === 1) continue;
+
+            const text = trs[i].textContent || trs[i].innerText;
+            const rowStatus = trs[i].getAttribute("data-status");
+
+            const matchesSearch = text.toUpperCase().indexOf(searchInput) > -1;
+            const matchesStatus = (statusFilter === "ALL") || (rowStatus === statusFilter);
+
+            if (matchesSearch && matchesStatus) {
+                trs[i].style.display = "";
+            } else {
+                trs[i].style.display = "none";
+            }
+        }
+    }
+</script>
+{% endblock %}

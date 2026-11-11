@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+
+{% block title %}DeskLogix - Submit Ticket{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center mt-3">
+    <div class="col-lg-8">
+        <!-- Main Form Card -->
+        <div class="card shadow border-0 rounded-4 overflow-hidden mb-5">
+            <div class="card-header bg-white border-bottom-0 pt-4 pb-0 px-4">
+                <h4 class="fw-bold text-dark mb-1">Create New Ticket</h4>
+                <p class="text-muted">Please fill out the details below to submit your request.</p>
+            </div>
+            
+            <div class="card-body p-4 pt-2">
+                
+                <!-- Read-Only Header Section -->
+                <div class="bg-light rounded-4 p-4 mb-4 border border-light-subtle">
+                    <h6 class="fw-bold text-secondary mb-3 text-uppercase" style="letter-spacing: 0.5px; font-size: 0.8rem;">Requester Information (Auto-Filled)</h6>
+                    <div class="row g-3">
+                        <div class="col-md-4">
+                            <small class="text-muted d-block">Name</small>
+                            <span class="fw-medium text-dark">{{ session['name'] }}</span>
+                        </div>
+                        <div class="col-md-4">
+                            <small class="text-muted d-block">Position</small>
+                            <span class="fw-medium text-dark">{{ session['position'] }}</span>
+                        </div>
+                        <div class="col-md-4">
+                            <small class="text-muted d-block">Company</small>
+                            <span class="fw-medium text-dark">{{ session['company'] }}</span>
+                        </div>
+                        <div class="col-md-4">
+                            <small class="text-muted d-block">Division</small>
+                            <span class="fw-medium text-dark">{{ session['division'] }}</span>
+                        </div>
+                        <div class="col-md-4">
+                            <small class="text-muted d-block">Department</small>
+                            <span class="fw-medium text-dark">{{ session['department'] }}</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Submission Form -->
+                <form action="/submit" method="POST">
+                    
+                    <div class="row g-4 mb-4">
+                        <div class="col-md-6">
+                            <label for="ticket_type" class="form-label fw-semibold">Ticket Type <span class="text-danger">*</span></label>
+                            <select class="form-select" id="ticket_type" name="ticket_type" required>
+                                <option value="" disabled selected>Select issue or request...</option>
+                                <option value="Issue">Issue</option>
+                                <option value="Request">Request</option>
+                            </select>
+                        </div>
+                        
+                        <div class="col-md-6">
+                            <label for="assigned_group" class="form-label fw-semibold">Assign To Group <span class="text-danger">*</span></label>
+                            <select class="form-select" id="assigned_group" name="assigned_group" required>
+                                <option value="" disabled selected>Select target department...</option>
+                                <option value="Software support">Software support</option>
+                                <option value="Hardware support">Hardware support</option>
+                                <option value="Infrastructure support">Infrastructure support</option>
+                                <option value="ERP support">ERP support</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="mb-4">
+                        <label for="subject" class="form-label fw-semibold">Ticket Subject <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control" id="subject" name="subject" placeholder="Provide a brief summary" required>
+                    </div>
+
+                    <div class="mb-4">
+                        <label for="description" class="form-label fw-semibold">Details & Description <span class="text-danger">*</span></label>
+                        <textarea class="form-control" id="description" name="description" rows="5" placeholder="Please describe the issue or request in detail..." required></textarea>
+                    </div>
+
+                    <div class="d-flex justify-content-end gap-3 mt-5">
+                        <a href="/dashboard" class="btn btn-light rounded-pill px-4 text-muted fw-medium">Cancel</a>
+                        <button type="submit" class="btn btn-primary rounded-pill px-4 fw-medium shadow-sm">Submit Ticket</button>
+                    </div>
+
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

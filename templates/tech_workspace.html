@@ -1,0 +1,344 @@
+{% extends "base.html" %}
+
+{% block title %}DeskLogix - Active Workspace{% endblock %}
+
+{% block content %}
+<style>
+  /* Enterprise Master-Detail Pill Styling */
+  .tech-ticket-pill {
+    border: 1px solid #e9ecef;
+    background-color: #ffffff;
+    color: #212529;
+    transition: all 0.2s ease-in-out;
+  }
+  .tech-ticket-pill:hover {
+    background-color: #f8f9fa;
+    border-color: #ced4da;
+  }
+  .tech-ticket-pill.active {
+    background-color: #e7f1ff !important;
+    border-color: #0d6efd !important;
+    box-shadow: 0 4px 12px rgba(13, 110, 253, 0.08);
+  }
+</style>
+
+<div class="d-flex justify-content-between align-items-center mb-4 mt-2">
+    <div>
+        <h4 class="fw-bold text-dark mb-1">Active Ticket Workspace</h4>
+        <p class="text-muted small mb-0">Select an assigned ticket from the queue to view details and record progress.</p>
+    </div>
+    <span class="badge bg-primary rounded-pill px-3 py-2">
+        Active Tickets: {{ active_tickets|length }}
+    </span>
+</div>
+
+<!-- Flash Messages -->
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% if messages %}
+    {% for category, message in messages %}
+      <div class="alert alert-{{ category }} alert-dismissible fade show rounded-3 shadow-sm mb-4" role="alert">
+        {{ message }}
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+      </div>
+    {% endfor %}
+  {% endif %}
+{% endwith %}
+
+{% if active_tickets %}
+<div class="row g-4">
+    
+    <!-- LEFT COLUMN: Master Ticket Selection List -->
+    <div class="col-xl-3 col-lg-4">
+        <div class="card shadow-sm border-0 rounded-4 sticky-top" style="top: 80px; z-index: 10;">
+            <div class="card-header bg-white border-0 pt-4 px-3 pb-2 d-flex justify-content-between align-items-center">
+                <h6 class="fw-bold text-dark mb-0">Assigned Tickets</h6>
+                <span class="badge bg-secondary opacity-75 rounded-pill">{{ active_tickets|length }}</span>
+            </div>
+            
+            <div class="card-body p-2" style="max-height: 720px; overflow-y: auto;">
+                <div class="nav nav-pills flex-column gap-2" id="v-pills-tab" role="tablist" aria-orientation="vertical">
+                    {% for t in active_tickets %}
+                    <button class="nav-link tech-ticket-pill text-start rounded-3 p-3 {% if loop.first %}active{% endif %}" 
+                            id="v-pills-tab-{{ t.id }}" 
+                            data-bs-toggle="pill" 
+                            data-bs-target="#v-pills-{{ t.id }}" 
+                            type="button" 
+                            role="tab" 
+                            aria-controls="v-pills-{{ t.id }}" 
+                            aria-selected="{% if loop.first %}true{% else %}false{% endif %}">
+                        
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <span class="badge bg-secondary opacity-75 rounded-pill">#{{ t.id }}</span>
+                            <span class="badge bg-warning bg-opacity-10 text-warning border border-warning border-opacity-25 rounded-pill" style="font-size: 0.7rem;">In Progress</span>
+                        </div>
+                        
+                        <h6 class="fw-bold mb-1 text-truncate text-dark" style="max-width: 100%; font-size: 0.9rem;">{{ t.subject }}</h6>
+                        
+                        <div class="d-flex justify-content-between align-items-center text-muted small mt-2" style="font-size: 0.78rem;">
+                            <span class="text-truncate" style="max-width: 120px;">{{ t.requester_name }}</span>
+                            <span class="badge bg-info bg-opacity-10 text-info border border-info border-opacity-25 rounded-pill" style="font-size: 0.68rem;">{{ t.ticket_type or 'General' }}</span>
+                        </div>
+                    </button>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- CENTER COLUMN: Active Ticket Detail Pane -->
+    <div class="col-xl-6 col-lg-8">
+        <div class="tab-content" id="v-pills-tabContent">
+            {% for t in active_tickets %}
+            <div class="tab-pane fade {% if loop.first %}show active{% endif %}" 
+                 id="v-pills-{{ t.id }}" 
+                 role="tabpanel" 
+                 aria-labelledby="v-pills-tab-{{ t.id }}" 
+                 tabindex="0">
+                
+                <div class="card shadow-sm border-0 rounded-4 mb-4">
+                    <!-- Detail Header -->
+                    <div class="card-header bg-white border-0 pt-4 px-4 pb-2 d-flex justify-content-between align-items-center">
+                        <div>
+                            <span class="badge bg-secondary opacity-75 rounded-pill me-2">#{{ t.id }}</span>
+                            <span class="badge bg-info bg-opacity-10 text-info border border-info border-opacity-25 rounded-pill">{{ t.ticket_type or 'General' }}</span>                        </div>
+                        <span class="badge bg-warning bg-opacity-10 text-warning border border-warning border-opacity-25 rounded-pill px-3 py-1">In Progress</span>
+                    </div>
+
+                    <div class="card-body px-4 pb-4">
+                        <!-- Subject & Requester Meta -->
+                        <h5 class="fw-bold text-dark mb-2">{{ t.subject }}</h5>
+                        <div class="d-flex flex-wrap gap-3 text-muted small mb-3 border-bottom pb-3">
+                            <div><strong>Requester:</strong> {{ t.requester_name }} ({{ t.requester_email }})</div>
+                            <div><strong>Reported:</strong> {{ t.report_date.strftime('%Y-%m-%d %H:%M') if t.report_date else 'N/A' }}</div>
+                            <div><strong>Assigned:</strong> {{ t.assigned_date.strftime('%Y-%m-%d %H:%M') if t.assigned_date else 'Just now' }}</div>
+                        </div>
+
+                        <!-- Issue Description -->
+                        <div class="mb-4">
+                            <label class="form-label fw-bold text-secondary small text-uppercase mb-1">Issue Description</label>
+                            <div class="p-3 bg-light rounded-3 text-dark fs-6" style="white-space: pre-line;">{{ t.description }}</div>
+                        </div>
+
+                        <!-- Chrome Remote Desktop Integration -->
+                        <div class="card border-0 bg-primary bg-opacity-10 rounded-3 mb-4 p-3">
+                            <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+                                <div class="d-flex align-items-center gap-2">
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" fill="#0d6efd" viewBox="0 0 16 16">
+                                        <path d="M12 1a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1h8zM4 0a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V2a2 2 0 0 0-2-2H4z"/>
+                                        <path d="M8 5.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM5.5 12h5a.5.5 0 0 0 0-1h-5a.5.5 0 0 0 0 1z"/>
+                                    </svg>
+                                    <div>
+                                        <h6 class="fw-bold mb-0 text-primary" style="font-size: 0.95rem;">Chrome Remote Desktop</h6>
+                                        <p class="text-muted small mb-0">Launch a secure remote-control session for employee machine troubleshooting.</p>
+                                    </div>
+                                </div>
+                                <a href="https://remotedesktop.google.com/access/" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary rounded-pill px-3 fw-medium">
+                                    Launch Session &rarr;
+                                </a>
+                            </div>
+                        </div>
+
+                        <!-- Form: Solution & Remarks -->
+                        <form id="ticketForm-{{ t.id }}" method="POST">
+                            <div class="mb-3">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <label for="solution-{{ t.id }}" class="form-label fw-bold text-secondary small text-uppercase mb-0">
+                                        Final Solution Description <span class="text-danger">*</span>
+                                    </label>
+                                </div>
+
+                                <!-- Quick Fill Presets -->
+                                <div class="d-flex flex-wrap gap-1 mb-2">
+                                    <button type="button" 
+                                            class="btn btn-sm btn-light border rounded-pill px-2 py-0 text-secondary" 
+                                            style="font-size: 0.75rem;" 
+                                            onclick="document.getElementById('solution-{{ t.id }}').value = 'Issue self-resolved. No technician action required.';">
+                                        + Self-Resolved
+                                    </button>
+                                    <button type="button" 
+                                            class="btn btn-sm btn-light border rounded-pill px-2 py-0 text-secondary" 
+                                            style="font-size: 0.75rem;" 
+                                            onclick="document.getElementById('solution-{{ t.id }}').value = 'Could not reproduce issue. User confirmed system is operational.';">
+                                        + Could Not Reproduce
+                                    </button>
+                                    <button type="button" 
+                                            class="btn btn-sm btn-light border rounded-pill px-2 py-0 text-secondary" 
+                                            style="font-size: 0.75rem;" 
+                                            onclick="document.getElementById('solution-{{ t.id }}').value = 'User confirmed issue is resolved.';">
+                                        + User Solved
+                                    </button>
+                                </div>
+
+                                <!-- Mandatory Solution Field -->
+                                <textarea class="form-control rounded-3" 
+                                          id="solution-{{ t.id }}" 
+                                          name="solution" 
+                                          rows="3" 
+                                          placeholder="Describe the steps taken or final fix applied..." 
+                                          required>{{ t.solution or '' }}</textarea>
+                            </div>
+
+                            <div class="mb-4">
+                                <label for="remarks-{{ t.id }}" class="form-label fw-bold text-secondary small text-uppercase mb-1">Internal Remarks</label>
+                                <textarea class="form-control rounded-3" id="remarks-{{ t.id }}" name="remarks" rows="2" placeholder="Private internal technical notes or hardware replacement codes...">{{ t.remarks or '' }}</textarea>
+                            </div>
+
+                            <!-- Action Buttons -->
+                            <div class="d-flex justify-content-end gap-2 pt-2 border-top">
+                                <button type="submit" 
+                                        formaction="/tech/tickets/update_solution/{{ t.id }}" 
+                                        formnovalidate
+                                        class="btn btn-outline-secondary rounded-pill px-4 fw-medium">
+                                    Save Progress
+                                </button>
+                                <button type="submit" 
+                                        formaction="/tech/tickets/close/{{ t.id }}" 
+                                        onclick="return confirm('Are you sure you want to log this solution and close Ticket #{{ t.id }}?');"
+                                        class="btn btn-success rounded-pill px-4 fw-medium shadow-sm">
+                                    Log Solution & Close Ticket
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+
+    <!-- RIGHT COLUMN: Intelligent Auto-Solution Utility -->
+    <div class="col-xl-3 col-lg-12">
+        <div class="card shadow-sm border-0 rounded-4 sticky-top" style="top: 80px; z-index: 10;">
+            <div class="card-header bg-white border-0 pt-4 px-4 pb-2">
+                <div class="d-flex align-items-center gap-2">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="#0d6efd" viewBox="0 0 16 16">
+                        <path d="M8 16A8 8 0 1 0 8 0a8 8 0 0 0 0 16zm.93-9.412-1 4.705c-.07.34.029.533.304.533.194 0 .487-.07.686-.246l-.088.416c-.287.346-.92.598-1.465.598-.703 0-1.002-.422-.808-1.319l.738-3.468c.064-.293.006-.399-.287-.47l-.451-.081.082-.381 2.29-.287zM8 5.5a1 1 0 1 1 0-2 1 1 0 0 1 0 2z"/>
+                    </svg>
+                    <h6 class="fw-bold mb-0 text-dark">Intelligent Auto-Solution</h6>
+                </div>
+                <p class="text-muted small mt-1 mb-0">Search past resolved tickets to reuse proven fixes.</p>
+            </div>
+
+            <div class="card-body px-4 pb-4">
+                <!-- Search Bar -->
+                <div class="input-group mb-3">
+                    <span class="input-group-text bg-light border-end-0 rounded-start-pill ps-3">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="currentColor" class="bi bi-search text-muted" viewBox="0 0 16 16">
+                            <path d="M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001c.03.04.062.078.098.115l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.85-3.85a1.007 1.007 0 0 0-.115-.1zM12 6.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0z"/>
+                        </svg>
+                    </span>
+                    <input type="text" id="autoSolutionSearch" class="form-control bg-light border-start-0 rounded-end-pill ps-0 text-sm" placeholder="Search past solutions..." onkeyup="filterPastSolutions()">
+                </div>
+
+                <!-- Past Solutions List -->
+                <div id="solutionsList" style="max-height: 480px; overflow-y: auto;">
+                    <div class="text-center py-4 text-muted small">
+                        <div class="spinner-border spinner-border-sm text-primary mb-2" role="status"></div><br>
+                        Loading intelligent solutions...
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% else %}
+<!-- Empty State -->
+<div class="card shadow border-0 rounded-4 p-5 text-center my-5">
+    <div class="mb-3">
+        <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" fill="currentColor" class="bi bi-check2-circle text-success" viewBox="0 0 16 16">
+            <path d="M2.5 8a5.5 5.5 0 0 1 8.25-4.764.5.5 0 0 0 .5-.866A6.5 6.5 0 1 0 14.5 8a.5.5 0 0 0-1 0 5.5 5.5 0 1 1-11 0z"/>
+            <path d="M15.354 2.646a.5.5 0 0 1 0 .708l-7 7a.5.5 0 0 1-.708 0l-3.5-3.5a.5.5 0 1 1 .708-.708L8 9.293l6.646-6.647a.5.5 0 0 1 .708 0z"/>
+        </svg>
+    </div>
+    <h5 class="fw-bold text-dark mb-1">Your Active Workspace is Empty</h5>
+    <p class="text-muted small mb-4">You have no active tickets in progress. Visit the Group Queue to accept open requests.</p>
+    <div>
+        <a href="{{ url_for('tech_dashboard') }}" class="btn btn-primary rounded-pill px-4 fw-medium shadow-sm">
+            Go to Group Queue &rarr;
+        </a>
+    </div>
+</div>
+{% endif %}
+
+<script>
+// Filter Knowledge Base solutions in the sidebar
+function filterPastSolutions() {
+    const input = document.getElementById("autoSolutionSearch").value.toUpperCase();
+    const items = document.getElementsByClassName("past-solution-item");
+
+    for (let i = 0; i < items.length; i++) {
+        const text = items[i].textContent || items[i].innerText;
+        items[i].style.display = text.toUpperCase().indexOf(input) > -1 ? "" : "none";
+    }
+}
+
+// Automatically target the solution textarea of whichever ticket tab is currently active
+function applySolution(text) {
+    const activeTabPane = document.querySelector('.tab-pane.active');
+    if (activeTabPane) {
+        const solutionTextarea = activeTabPane.querySelector("textarea[name='solution']");
+        if (solutionTextarea) {
+            solutionTextarea.value = text;
+            solutionTextarea.focus();
+            solutionTextarea.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+    }
+}
+
+// Fetch NLP-powered suggestions for the specific ticket
+async function loadSmartSolutions(ticketId) {
+    const solutionsList = document.getElementById('solutionsList');
+    solutionsList.innerHTML = '<div class="text-center py-4 text-muted small"><div class="spinner-border spinner-border-sm text-primary mb-2" role="status"></div><br>Analyzing text and finding NLP matches...</div>';
+
+    try {
+        const response = await fetch(`/api/smart_solutions/${ticketId}`);
+        const data = await response.json();
+
+        if (data.length === 0) {
+            solutionsList.innerHTML = '<div class="text-center py-4 text-muted small">No relevant past solutions found for this issue.</div>';
+            return;
+        }
+
+        solutionsList.innerHTML = data.map(ps => `
+            <div class="past-solution-item p-3 border rounded-3 mb-2 bg-light bg-opacity-50">
+                <div class="d-flex justify-content-between align-items-start mb-1">
+                    <span class="fw-bold text-dark small text-truncate" style="max-width: 130px;" title="${ps.subject}">${ps.subject}</span>
+                    <span class="badge bg-success bg-opacity-10 text-success" style="font-size: 0.7rem;">${ps.score}% Match</span>
+                </div>
+                <p class="text-muted small mb-2 text-truncate-2" style="font-size: 0.8rem; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">
+                    ${ps.solution}
+                </p>
+                <button type="button" 
+                        class="btn btn-sm btn-light border rounded-pill px-3 py-0 text-primary fw-medium" 
+                        style="font-size: 0.75rem;" 
+                        onclick="applySolution(\`${ps.solution.replace(/`/g, '\\`')}\`)">
+                    &crarr; Use This Fix
+                </button>
+            </div>
+        `).join('');
+
+    } catch (error) {
+        solutionsList.innerHTML = '<div class="text-center py-4 text-danger small">Error loading smart solutions.</div>';
+    }
+}
+
+// Attach event listeners to all ticket tabs so it fetches new NLP suggestions when switching tickets
+document.querySelectorAll('button[data-bs-toggle="pill"]').forEach(tab => {
+    tab.addEventListener('shown.bs.tab', function (event) {
+        const targetId = event.target.getAttribute('data-bs-target');
+        const ticketId = targetId.split('-').pop(); 
+        loadSmartSolutions(ticketId);
+    });
+});
+
+// Trigger the load for the initially active tab on page load
+document.addEventListener("DOMContentLoaded", function() {
+    const activeTab = document.querySelector('button[data-bs-toggle="pill"].active');
+    if (activeTab) {
+        const targetId = activeTab.getAttribute('data-bs-target');
+        const ticketId = targetId.split('-').pop();
+        loadSmartSolutions(ticketId);
+    }
+});
+</script>
+{% endblock %}

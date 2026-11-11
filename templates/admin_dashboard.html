@@ -1,0 +1,123 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="container-fluid px-4 py-4">
+    
+    <!-- Header -->
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h3 class="fw-bold mb-1">Global Ticket Monitoring</h3>
+            <p class="text-muted mb-0">Live cross-company view of active tickets and assigned technicians.</p>
+        </div>
+        <div class="d-flex gap-2">
+            <select id="statusFilter" class="form-select w-auto shadow-sm" onchange="filterTickets()">
+                <option value="ALL">All Active Statuses</option>
+                <option value="Pending Assignment">Pending Assignment</option>
+                <option value="In Progress">In Progress</option>
+            </select>
+            <input type="text" id="searchInput" class="form-control" placeholder="Search tickets, tech, user..." onkeyup="filterTickets()">
+        </div>
+    </div>
+
+    <!-- Master Table Card -->
+    <div class="card shadow-sm border-0 rounded-3">
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-hover table-v-align mb-0" id="ticketsTable">
+                    <thead class="table-light">
+                        <tr>
+                            <th class="ps-3">ID</th>
+                            <th>Subject</th>
+                            <th>Requester</th>
+                            <th>Assigned Tech</th>
+                            <th>IT Group</th>
+                            <th>Status</th>
+                            <th>Time Open</th>
+                            <th class="text-end pe-3">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% if tickets %}
+                            {% for t in tickets %}
+                            <tr data-status="{{ t.status }}">
+                                <td class="ps-3 fw-bold text-primary">#{{ t.id }}</td>
+                                <td>
+                                    <div class="fw-semibold text-dark">{{ t.subject }}</div>
+                                    <small class="text-muted">{{ t.ticket_type }}</small>
+                                </td>
+                                <td>
+                                    <div>{{ t.requester_name or 'Unknown' }}</div>
+                                    <small class="text-muted">{{ t.requester_email }}</small>
+                                </td>
+                                <td>
+                                    {% if t.tech_name %}
+                                        <span class="badge bg-light text-dark border">
+                                            <i class="bi bi-person-fill me-1"></i>{{ t.tech_name }}
+                                        </span>
+                                    {% else %}
+                                        <span class="badge bg-warning text-dark">
+                                            <i class="bi bi-exclamation-triangle-fill me-1"></i>Unassigned
+                                        </span>
+                                    {% endif %}
+                                </td>
+                                <td><span class="badge bg-secondary">{{ t.target_department or 'General' }}</span></td>
+                                <td>
+                                    {% if t.status == 'In Progress' %}
+                                        <span class="badge bg-primary">In Progress</span>
+                                    {% else %}
+                                        <span class="badge bg-warning text-dark">{{ t.status }}</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    <span class="badge bg-outline-dark text-dark border">
+                                        <i class="bi bi-clock me-1"></i>{{ t.time_open }}
+                                    </span>
+                                </td>
+                                <td class="text-end pe-3">
+                                    <a href="/admin/tickets/{{ t.id }}" class="btn btn-sm btn-outline-primary">
+                                        View Details
+                                    </a>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        {% else %}
+                            <tr>
+                                <td colspan="8" class="text-center py-4 text-muted">
+                                    No active tickets found across the enterprise.
+                                </td>
+                            </tr>
+                        {% endif %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Live Dual-Filter JavaScript -->
+<script>
+    function filterTickets() {
+        const searchInput = document.getElementById("searchInput").value.toUpperCase();
+        const statusFilter = document.getElementById("statusFilter").value;
+        const table = document.getElementById("ticketsTable");
+        const trs = table.getElementsByTagName("tr");
+
+        for (let i = 1; i < trs.length; i++) {
+            // Skip the "No active tickets found" fallback row
+            if (trs[i].cells.length === 1) continue;
+
+            const text = trs[i].textContent || trs[i].innerText;
+            const rowStatus = trs[i].getAttribute("data-status");
+
+            const matchesSearch = text.toUpperCase().indexOf(searchInput) > -1;
+            const matchesStatus = (statusFilter === "ALL") || (rowStatus === statusFilter);
+
+            if (matchesSearch && matchesStatus) {
+                trs[i].style.display = "";
+            } else {
+                trs[i].style.display = "none";
+            }
+        }
+    }
+</script>
+{% endblock %}

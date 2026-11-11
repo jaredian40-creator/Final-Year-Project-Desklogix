@@ -1,0 +1,878 @@
+from flask import Flask, render_template, request, redirect, url_for, flash, session, jsonify, Response
+import mysql.connector
+from werkzeug.security import generate_password_hash, check_password_hash
+import re
+from datetime import datetime, timedelta
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.metrics.pairwise import cosine_similarity
+import smtplib
+from email.mime.text import MIMEText
+from email.mime.multipart import MIMEMultipart
+import os
+import secrets
+from dotenv import load_dotenv
+import reports
+
+# Load environment variables from .env file
+load_dotenv()
+
+app = Flask(__name__)
+# Secure Flask secret key from environment variable. Without one, use a random key so a
+# published default can never be used to forge sessions (everyone is logged out on restart).
+app.secret_key = os.getenv('FLASK_SECRET_KEY') or secrets.token_hex(32)
+if not os.getenv('FLASK_SECRET_KEY'):
+    print("[DeskLogix Warning] FLASK_SECRET_KEY is not set in .env; using a temporary random key.")
+app.jinja_env.filters['hours'] = reports.format_hours
+
+# Database connection configuration
+db_config = {
+    'host': os.getenv('DB_HOST', 'localhost'),
+    'user': os.getenv('DB_USER', 'root'),       
+    'password': os.getenv('DB_PASSWORD', ''),       
+    'database': os.getenv('DB_NAME', 'ticketing')
+}
+
+def get_db_connection():
+    return mysql.connector.connect(**db_config)
+
+def is_strong_password(password):
+    """
+    Validates password complexity:
+    - Min 8 characters
+    - At least 1 uppercase letter
+    - At least 1 lowercase letter
+    - At least 1 number
+    - At least 1 special character / symbol
+    """
+    pattern = r"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[\W_]).{8,}$"
+    return bool(re.match(pattern, password))
+
+def format_time_open(report_date):
+    """Calculates human-readable duration a ticket has been open."""
+    if not report_date:
+        return "N/A"
+    delta = datetime.now() - report_date
+    days = delta.days
+    hours, remainder = divmod(delta.seconds, 3600)
+    minutes, _ = divmod(remainder, 60)
+    
+    if days > 0:
+        return f"{days}d {hours}h open"
+    elif hours > 0:
+        return f"{hours}h {minutes}m open"
+    else:
+        return f"{minutes}m open"
+
+# SMTP Server Configuration loaded securely from .env
+SMTP_SERVER = os.getenv('SMTP_SERVER', 'smtp.gmail.com')
+SMTP_PORT = int(os.getenv('SMTP_PORT', 587))
+SENDER_EMAIL = os.getenv('SENDER_EMAIL')
+SENDER_PASSWORD = os.getenv('SENDER_PASSWORD')
+
+def send_ticket_closed_email(to_email, requester_name, ticket_id, subject):
+    """Sends an automated email notification to the employee when their ticket is closed (omitting resolution details)."""
+    if not to_email or not SENDER_EMAIL or not SENDER_PASSWORD:
+        return
+
+    try:
+        msg = MIMEMultipart("alternative")
+        msg["Subject"] = f"[DeskLogix] Ticket #{ticket_id} Closed: {subject}"
+        msg["From"] = SENDER_EMAIL
+        msg["To"] = to_email
+
+        body = f"""Hi {requester_name},
+
+Your IT request Ticket #{ticket_id} ("{subject}") has been officially closed.
+
+If you continue to experience issues related to this request, please log a new ticket via the DeskLogix Portal.
+
+Best regards,
+DeskLogix IT Support Team
+"""
+        msg.attach(MIMEText(body, "plain"))
+
+        # Timeout so an unreachable mail server can't hang the close-ticket request
+        with smtplib.SMTP(SMTP_SERVER, SMTP_PORT, timeout=10) as server:
+            server.starttls()
+            server.login(SENDER_EMAIL, SENDER_PASSWORD)
+            server.sendmail(SENDER_EMAIL, to_email, msg.as_string())
+            
+    except Exception as e:
+        # Prevents email network issues from failing the database transaction
+        print(f"[DeskLogix Email Error] Failed to send email to {to_email}: {e}")
+
+# --- SHARED ROUTES ---
+@app.route('/')
+def index():
+    return redirect(url_for('login'))
+
+@app.route('/login', methods=['GET', 'POST'])
+def login():
+    if request.method == 'POST':
+        email = request.form.get('email')
+        password = request.form.get('password')
+        
+        conn = get_db_connection()
+        cursor = conn.cursor(dictionary=True)
+        try:
+            cursor.execute("SELECT * FROM users WHERE email = %s", (email,))
+            user = cursor.fetchone()
+        finally:
+            cursor.close()
+            conn.close()
+
+        # Check if user exists, account is active, and the password matches the hash
+        if user and user['is_active'] and check_password_hash(user['password_hash'], password):
+            session['user_id'] = user['id']
+            session['role'] = user['role']
+            session['name'] = user['name']
+            session['position'] = user['position']
+            session['division'] = user['division']
+            session['department'] = user['department']  # Holds standard dept or IT Support Group
+            session['company'] = user['company']
+            
+            # Role-based redirection
+            if user['role'] == 'Employee':
+                return redirect(url_for('dashboard'))
+            elif user['role'] == 'Technician':
+                return redirect(url_for('tech_dashboard'))
+            elif user['role'] == 'Admin':
+                return redirect(url_for('admin_dashboard'))
+                
+        else:
+            flash('Invalid credentials or inactive account.', 'danger')
+            return redirect(url_for('login'))
+            
+    return render_template('login.html')
+
+@app.route('/logout')
+def logout():
+    session.clear()
+    return redirect(url_for('login'))
+
+@app.route('/profile')
+def profile():
+    if 'user_id' not in session:
+        return redirect(url_for('login'))
+        
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute("""
+            SELECT id, name, email, role, position, division, department, company, created_at 
+            FROM users 
+            WHERE id = %s
+        """, (session['user_id'],))
+        user = cursor.fetchone()
+    finally:
+        cursor.close()
+        conn.close()
+    
+    return render_template('profile.html', user=user)
+
+# --- EMPLOYEE ROUTES ---
+@app.route('/dashboard')
+def dashboard():
+    if 'user_id' not in session or session.get('role') != 'Employee': 
+        return redirect(url_for('login'))
+        
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute("""
+            SELECT t.*, u.name AS technician_name 
+            FROM tickets t 
+            LEFT JOIN users u ON t.technician_id = u.id 
+            WHERE t.requester_id = %s AND t.status NOT IN ('Closed', 'Cancel')
+            ORDER BY t.report_date DESC
+        """, (session['user_id'],))
+        active_tickets = cursor.fetchall()
+    finally:
+        cursor.close()
+        conn.close()
+
+    return render_template('employee_dashboard.html', tickets=active_tickets)
+
+@app.route('/cancel_ticket/<int:ticket_id>', methods=['POST'])
+def cancel_ticket(ticket_id):
+    if 'user_id' not in session or session.get('role') != 'Employee': 
+        return redirect(url_for('login'))
+        
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute("""
+            UPDATE tickets 
+            SET status = 'Cancel', closed_date = CURRENT_TIMESTAMP 
+            WHERE id = %s AND requester_id = %s AND status IN ('Pending Assignment', 'In Progress')
+        """, (ticket_id, session['user_id']))
+        conn.commit()
+    finally:
+        cursor.close()
+        conn.close()
+    
+    return redirect(url_for('dashboard'))
+
+@app.route('/history')
+def history():
+    if 'user_id' not in session or session.get('role') != 'Employee': 
+        return redirect(url_for('login'))
+        
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute("""
+            SELECT t.*, u.name AS technician_name 
+            FROM tickets t 
+            LEFT JOIN users u ON t.technician_id = u.id 
+            WHERE t.requester_id = %s AND t.status IN ('Closed', 'Cancel')
+            ORDER BY t.report_date DESC
+        """, (session['user_id'],))
+        history_tickets = cursor.fetchall()
+    finally:
+        cursor.close()
+        conn.close()
+
+    return render_template('employee_history.html', tickets=history_tickets)
+
+@app.route('/submit', methods=['GET', 'POST'])
+def submit_ticket():
+    if 'user_id' not in session or session.get('role') != 'Employee': 
+        return redirect(url_for('login'))
+        
+    if request.method == 'POST':
+        ticket_type = request.form['ticket_type']
+        assigned_group = request.form['assigned_group']
+        subject = request.form['subject']
+        description = request.form['description']
+
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        try:
+            cursor.execute("""
+                INSERT INTO tickets (requester_id, ticket_type, subject, description, assigned_group)
+                VALUES (%s, %s, %s, %s, %s)
+            """, (session['user_id'], ticket_type, subject, description, assigned_group))
+            conn.commit()
+        finally:
+            cursor.close()
+            conn.close()
+        
+        return redirect(url_for('dashboard'))
+        
+    return render_template('submit_ticket.html')
+
+# --- TECHNICIAN ROUTES ---
+
+@app.route('/tech/dashboard')
+def tech_dashboard():
+    if 'user_id' not in session or session.get('role') != 'Technician':
+        return redirect(url_for('login'))
+    
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute("SELECT * FROM users WHERE id = %s", (session['user_id'],))
+        current_user = cursor.fetchone()
+        
+        query = """
+            SELECT t.*, req.name AS requester_name, req.email AS requester_email
+            FROM tickets t
+            LEFT JOIN users req ON t.requester_id = req.id
+            WHERE t.assigned_group = %s AND t.status = 'Pending Assignment' AND t.technician_id IS NULL
+            ORDER BY t.report_date DESC
+        """
+        cursor.execute(query, (current_user['department'],))
+        tickets = cursor.fetchall()
+    finally:
+        cursor.close()
+        conn.close()
+    
+    return render_template('tech_dashboard.html', tickets=tickets, current_user=current_user)
+
+@app.route('/tech/tickets/accept/<int:ticket_id>', methods=['POST'])
+def accept_ticket(ticket_id):
+    if 'user_id' not in session or session.get('role') != 'Technician':
+        return redirect(url_for('login'))
+        
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        # Only unassigned tickets from the technician's own support group can be accepted
+        cursor.execute("""
+            UPDATE tickets
+            SET technician_id = %s, status = 'In Progress', assigned_date = CURRENT_TIMESTAMP
+            WHERE id = %s AND status = 'Pending Assignment'
+              AND assigned_group = (SELECT department FROM users WHERE id = %s)
+        """, (session['user_id'], ticket_id, session['user_id']))
+        conn.commit()
+        accepted = cursor.rowcount > 0
+    finally:
+        cursor.close()
+        conn.close()
+
+    if not accepted:
+        flash(f'Ticket #{ticket_id} is no longer available. It may have been taken by another technician.', 'danger')
+        return redirect(url_for('tech_dashboard'))
+
+    flash(f'Ticket #{ticket_id} accepted and moved to your Active Workspace.', 'success')
+    return redirect(url_for('tech_workspace'))
+
+
+@app.route('/tech/workspace')
+def tech_workspace():
+    if 'user_id' not in session or session.get('role') != 'Technician':
+        return redirect(url_for('login'))
+    
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute("SELECT * FROM users WHERE id = %s", (session['user_id'],))
+        current_user = cursor.fetchone()
+        
+        # Active tickets for logged in technician
+        cursor.execute("""
+            SELECT t.*, req.name AS requester_name, req.email AS requester_email
+            FROM tickets t
+            LEFT JOIN users req ON t.requester_id = req.id
+            WHERE t.technician_id = %s AND t.status = 'In Progress'
+            ORDER BY t.report_date DESC
+        """, (session['user_id'],))
+        active_tickets = cursor.fetchall()
+        
+        # Past solutions for Auto-Solution scanning (closed tickets)
+        cursor.execute("""
+            SELECT id, subject, description, solution, ticket_type
+            FROM tickets
+            WHERE status = 'Closed' AND solution IS NOT NULL AND solution != ''
+            ORDER BY COALESCE(closed_date, report_date) DESC
+        """)
+        past_solutions = cursor.fetchall()
+    finally:
+        cursor.close()
+        conn.close()
+    
+    return render_template('tech_workspace.html', active_tickets=active_tickets, past_solutions=past_solutions, current_user=current_user)
+
+
+@app.route('/tech/tickets/update_solution/<int:ticket_id>', methods=['POST'])
+def update_solution(ticket_id):
+    if 'user_id' not in session or session.get('role') != 'Technician':
+        return redirect(url_for('login'))
+        
+    solution = request.form.get('solution')
+    remarks = request.form.get('remarks')
+    
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute("""
+            UPDATE tickets 
+            SET solution = %s, remarks = %s
+            WHERE id = %s AND technician_id = %s AND status = 'In Progress'
+        """, (solution, remarks, ticket_id, session['user_id']))
+        conn.commit()
+    finally:
+        cursor.close()
+        conn.close()
+    
+    flash(f'Progress for Ticket #{ticket_id} updated successfully.', 'info')
+    return redirect(url_for('tech_workspace'))
+
+
+@app.route('/tech/tickets/close/<int:ticket_id>', methods=['POST'])
+def close_ticket(ticket_id):
+    if 'user_id' not in session or session.get('role') != 'Technician':
+        return redirect(url_for('login'))
+        
+    solution = request.form.get('solution', '').strip()
+    remarks = request.form.get('remarks', '').strip()
+
+    # Backend validation to ensure a solution was provided
+    if not solution:
+        flash('A solution description is required to close the ticket.', 'danger')
+        return redirect(url_for('tech_workspace'))
+    
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        # 1. Fetch requester contact info and ticket subject (only tickets still being worked on,
+        #    so a ticket the employee cancelled meanwhile can't be closed)
+        cursor.execute("""
+            SELECT t.subject, u.email AS requester_email, u.name AS requester_name
+            FROM tickets t
+            JOIN users u ON t.requester_id = u.id
+            WHERE t.id = %s AND t.technician_id = %s AND t.status = 'In Progress'
+        """, (ticket_id, session['user_id']))
+        ticket_info = cursor.fetchone()
+
+        if not ticket_info:
+            flash('Ticket not found, not assigned to you, or no longer in progress (it may have been cancelled).', 'danger')
+            return redirect(url_for('tech_workspace'))
+
+        # 2. Update status to 'Closed' and record timestamps
+        cursor.execute("""
+            UPDATE tickets 
+            SET solution = %s, 
+                remarks = %s, 
+                status = 'Closed', 
+                closed_date = CURRENT_TIMESTAMP
+            WHERE id = %s AND technician_id = %s AND status = 'In Progress'
+        """, (solution, remarks, ticket_id, session['user_id']))
+        
+        conn.commit()
+
+        # 3. Trigger email notification (No solution details included)
+        send_ticket_closed_email(
+            to_email=ticket_info['requester_email'],
+            requester_name=ticket_info['requester_name'],
+            ticket_id=ticket_id,
+            subject=ticket_info['subject']
+        )
+
+        flash(f'Ticket #{ticket_id} has been closed successfully and notification sent.', 'success')
+    finally:
+        cursor.close()
+        conn.close()
+    
+    return redirect(url_for('tech_workspace'))
+
+
+@app.route('/tech/history')
+def tech_history():
+    if 'user_id' not in session or session.get('role') != 'Technician':
+        return redirect(url_for('login'))
+        
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute("""
+            SELECT 
+                t.*, 
+                req.name AS requester_name, 
+                req.department AS requester_department, 
+                req.position AS requester_position,
+                tech.name AS technician_name
+            FROM tickets t
+            LEFT JOIN users req ON t.requester_id = req.id
+            LEFT JOIN users tech ON t.technician_id = tech.id
+            WHERE t.status IN ('Closed', 'Cancel')
+            ORDER BY COALESCE(t.closed_date, t.report_date) DESC
+        """)
+        history_tickets = cursor.fetchall()
+    finally:
+        cursor.close()
+        conn.close()
+    
+    return render_template('tech_history.html', tickets=history_tickets)
+
+@app.route('/api/smart_solutions/<int:ticket_id>')
+def get_smart_solutions(ticket_id):
+    if 'user_id' not in session or session.get('role') != 'Technician':
+        return jsonify({'error': 'Unauthorized'}), 401
+
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+
+    try:
+        # Fetch current active ticket
+        cursor.execute("SELECT subject, description FROM tickets WHERE id = %s", (ticket_id,))
+        current_ticket = cursor.fetchone()
+        
+        if not current_ticket:
+            return jsonify([])
+
+        subject = current_ticket.get('subject') or ''
+        description = current_ticket.get('description') or ''
+        query_text = f"{subject} {description}"
+
+        # Fetch all closed tickets with solutions
+        cursor.execute("""
+            SELECT id, subject, description, solution 
+            FROM tickets 
+            WHERE status = 'Closed' AND solution IS NOT NULL AND solution != ''
+        """)
+        past_tickets = cursor.fetchall()
+        
+        if not past_tickets:
+            return jsonify([])
+
+        past_texts = []
+        for t in past_tickets:
+            t_sub = t.get('subject') or ''
+            t_desc = t.get('description') or ''
+            past_texts.append(f"{t_sub} {t_desc}")
+
+        # TF-IDF & Cosine Similarity calculation
+        vectorizer = TfidfVectorizer(stop_words='english') 
+        tfidf_matrix = vectorizer.fit_transform([query_text] + past_texts)
+        similarity_scores = cosine_similarity(tfidf_matrix[0:1], tfidf_matrix[1:]).flatten()
+
+        results = []
+        for idx, score in enumerate(similarity_scores):
+            if score > 0.15:  # Minimum 15% similarity threshold
+                results.append({
+                    'id': past_tickets[idx]['id'],
+                    'subject': past_tickets[idx]['subject'],
+                    'solution': past_tickets[idx]['solution'],
+                    'score': round(score * 100, 1)
+                })
+
+        results = sorted(results, key=lambda x: x['score'], reverse=True)[:5]
+        return jsonify(results)
+
+    finally:
+        cursor.close()
+        conn.close()
+
+# --- ADMINISTRATOR ROUTES ---
+@app.route('/admin/dashboard')
+def admin_dashboard():
+    if 'user_id' not in session or session.get('role') != 'Admin': 
+        return redirect(url_for('login'))
+        
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        query = """
+            SELECT 
+                t.id,
+                t.subject,
+                t.ticket_type,
+                t.status,
+                t.assigned_group AS target_department,
+                t.report_date,
+                req.name AS requester_name,
+                req.email AS requester_email,
+                tech.name AS tech_name
+            FROM tickets t
+            LEFT JOIN users req ON t.requester_id = req.id
+            LEFT JOIN users tech ON t.technician_id = tech.id
+            WHERE t.status NOT IN ('Closed', 'Cancel')
+            ORDER BY t.report_date ASC
+        """
+        cursor.execute(query)
+        tickets = cursor.fetchall()
+        
+        for ticket in tickets:
+            ticket['time_open'] = format_time_open(ticket['report_date'])
+    finally:
+        cursor.close()
+        conn.close()
+    
+    return render_template('admin_dashboard.html', tickets=tickets)
+
+@app.route('/admin/tickets/<int:ticket_id>')
+def admin_ticket_details(ticket_id):
+    if 'user_id' not in session or session.get('role') != 'Admin':
+        return redirect(url_for('login'))
+        
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        query = """
+            SELECT 
+                t.*,
+                req.name AS requester_name,
+                req.email AS requester_email,
+                tech.name AS tech_name,
+                tech.email AS tech_email
+            FROM tickets t
+            LEFT JOIN users req ON t.requester_id = req.id
+            LEFT JOIN users tech ON t.technician_id = tech.id
+            WHERE t.id = %s
+        """
+        cursor.execute(query, (ticket_id,))
+        ticket = cursor.fetchone()
+    finally:
+        cursor.close()
+        conn.close()
+    
+    if not ticket:
+        flash("Ticket not found.", "danger")
+        return redirect(url_for('admin_dashboard'))
+        
+    return render_template('admin_ticket_details.html', ticket=ticket)
+
+@app.route('/admin/users', methods=['GET', 'POST'])
+def admin_users():
+    if 'user_id' not in session or session.get('role') != 'Admin':
+        return redirect(url_for('login'))
+        
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        if request.method == 'POST':
+            name = request.form.get('name')
+            email = request.form.get('email')
+            password = request.form.get('password')
+            role = request.form.get('role')
+            position = request.form.get('position')
+            division = request.form.get('division')
+            department = request.form.get('department')
+            company = request.form.get('company')
+            
+            if not is_strong_password(password):
+                flash("Password must be at least 8 characters long and contain uppercase, lowercase, numbers, and symbols.", "danger")
+                return redirect(url_for('admin_users'))
+            
+            hashed_pw = generate_password_hash(password)
+            
+            try:
+                cursor.execute("""
+                    INSERT INTO users (name, email, password_hash, role, position, division, department, company, is_active)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 1)
+                """, (name, email, hashed_pw, role, position, division, department, company))
+                conn.commit()
+                flash(f"User account for {name} created successfully!", "success")
+            except Exception:
+                flash("Error creating user. Email might already exist.", "danger")
+                
+            return redirect(url_for('admin_users'))
+
+        cursor.execute("SELECT id, name, email, role, position, division, department, company, is_active FROM users ORDER BY id DESC")
+        all_users = cursor.fetchall()
+    finally:
+        cursor.close()
+        conn.close()
+    
+    return render_template('admin_users.html', users=all_users)
+
+@app.route('/admin/users/toggle/<int:target_id>', methods=['POST'])
+def toggle_user_status(target_id):
+    if 'user_id' not in session or session.get('role') != 'Admin':
+        return redirect(url_for('login'))
+        
+    if target_id == session['user_id']:
+        flash("You cannot deactivate your own admin account.", "danger")
+        return redirect(url_for('admin_users'))
+
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute("UPDATE users SET is_active = NOT is_active WHERE id = %s", (target_id,))
+        conn.commit()
+    finally:
+        cursor.close()
+        conn.close()
+        
+    flash("User status updated.", "success")
+    return redirect(url_for('admin_users'))
+
+@app.route('/admin/users/reset_password/<int:target_id>', methods=['POST'])
+def reset_user_password(target_id):
+    if 'user_id' not in session or session.get('role') != 'Admin':
+        return redirect(url_for('login'))
+        
+    new_password = request.form.get('new_password')
+    
+    if not is_strong_password(new_password):
+        flash("Password must be at least 8 characters long and contain uppercase, lowercase, numbers, and symbols.", "danger")
+        return redirect(url_for('admin_users'))
+        
+    hashed_pw = generate_password_hash(new_password)
+    
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute("UPDATE users SET password_hash = %s WHERE id = %s", (hashed_pw, target_id))
+        conn.commit()
+    finally:
+        cursor.close()
+        conn.close()
+        
+    flash("Password successfully reset.", "success")
+    return redirect(url_for('admin_users'))
+
+@app.route('/admin/users/edit/<int:target_id>', methods=['POST'])
+def edit_user(target_id):
+    if 'user_id' not in session or session.get('role') != 'Admin':
+        return redirect(url_for('login'))
+        
+    position = request.form.get('position')
+    division = request.form.get('division')
+    department = request.form.get('department')
+    company = request.form.get('company')
+    
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        cursor.execute("""
+            UPDATE users 
+            SET position = %s, division = %s, department = %s, company = %s
+            WHERE id = %s
+        """, (position, division, department, company, target_id))
+        conn.commit()
+        flash("User profile updated successfully.", "success")
+    except Exception:
+        flash("Error updating user profile.", "danger")
+    finally:
+        cursor.close()
+        conn.close()
+    
+    return redirect(url_for('admin_users'))
+
+@app.route('/admin/ticket-history')
+def admin_ticket_history():
+    if 'user_id' not in session or session.get('role') != 'Admin':
+        return redirect(url_for('login'))
+        
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        query = """
+            SELECT 
+                t.id,
+                t.subject,
+                t.ticket_type,
+                t.status,
+                t.solution,
+                t.assigned_group,
+                t.report_date,
+                t.closed_date,
+                req.name AS requester_name,
+                req.email AS requester_email,
+                tech.name AS tech_name
+            FROM tickets t
+            LEFT JOIN users req ON t.requester_id = req.id
+            LEFT JOIN users tech ON t.technician_id = tech.id
+            WHERE t.status IN ('Closed', 'Cancel')
+            ORDER BY COALESCE(t.closed_date, t.report_date) DESC
+        """
+        cursor.execute(query)
+        tickets = cursor.fetchall()
+    finally:
+        cursor.close()
+        conn.close()
+    
+    return render_template('admin_ticket_history.html', tickets=tickets)
+
+@app.route('/admin/tickets/<int:ticket_id>/purge', methods=['POST'])
+def admin_purge_single_ticket(ticket_id):
+    if 'user_id' not in session or session.get('role') != 'Admin':
+        return redirect(url_for('login'))
+        
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute("DELETE FROM tickets WHERE id = %s AND status IN ('Closed', 'Cancel')", (ticket_id,))
+        conn.commit()
+        deleted = cursor.rowcount
+    finally:
+        cursor.close()
+        conn.close()
+    
+    if deleted > 0:
+        flash(f"Ticket #{ticket_id} was permanently purged.", "success")
+    else:
+        flash(f"Unable to purge ticket #{ticket_id}. Active tickets cannot be deleted.", "warning")
+        
+    return redirect(url_for('admin_ticket_history'))
+
+@app.route('/admin/tickets/purge-bulk', methods=['POST'])
+def admin_purge_bulk_tickets():
+    if 'user_id' not in session or session.get('role') != 'Admin':
+        return redirect(url_for('login'))
+        
+    days = request.form.get('days', type=int)
+    if not days or days < 30:
+        flash("Please select a valid retention period (minimum 30 days).", "danger")
+        return redirect(url_for('admin_ticket_history'))
+        
+    cutoff_date = datetime.now() - timedelta(days=days)
+    
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        query = """
+            DELETE FROM tickets 
+            WHERE status IN ('Closed', 'Cancel') 
+              AND report_date < %s
+        """
+        cursor.execute(query, (cutoff_date,))
+        conn.commit()
+        deleted_count = cursor.rowcount
+    finally:
+        cursor.close()
+        conn.close()
+    
+    flash(f"Database optimization complete: Permanently purged {deleted_count} record(s) older than {days} days.", "success")
+    return redirect(url_for('admin_ticket_history'))
+
+def fetch_report_tickets(cursor, f):
+    """Loads the tickets a report period needs: created or closed in the period, plus everything still open."""
+    query = """
+        SELECT
+            t.id, t.subject, t.description, t.ticket_type, t.status, t.assigned_group,
+            t.report_date, t.assigned_date, t.closed_date, t.technician_id,
+            tech.name AS tech_name,
+            req.name AS requester_name,
+            req.department AS requester_department
+        FROM tickets t
+        LEFT JOIN users req ON t.requester_id = req.id
+        LEFT JOIN users tech ON t.technician_id = tech.id
+    """
+    params = ()
+    if f.start is not None:
+        query += """
+        WHERE (t.report_date >= %s AND t.report_date < %s)
+           OR (t.closed_date >= %s AND t.closed_date < %s)
+           OR t.status IN ('Pending Assignment', 'In Progress')
+        """
+        params = (f.start, f.end, f.start, f.end)
+    cursor.execute(query, params)
+    # Problem category is worked out from each ticket's subject and description
+    return reports.tag_categories(cursor.fetchall())
+
+@app.route('/admin/reports')
+def admin_reports():
+    if 'user_id' not in session or session.get('role') != 'Admin':
+        return redirect(url_for('login'))
+
+    f = reports.parse_filters(request.args, datetime.now())
+
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        tickets = reports.apply_filters(fetch_report_tickets(cursor, f), f)
+    finally:
+        cursor.close()
+        conn.close()
+
+    return render_template('admin_reports.html',
+                           f=f,
+                           period_label=reports.period_label(f),
+                           kpis=reports.summary_kpis(tickets, f),
+                           trend=reports.trend_series(tickets, f),
+                           groups=reports.group_breakdown(tickets, f),
+                           top_cats=reports.top_categories(tickets, f),
+                           techs=reports.technician_breakdown(tickets, f),
+                           departments=reports.department_breakdown(tickets, f),
+                           # A list of pairs, because tojson would sort dict keys and scramble the bucket order
+                           ages=list(reports.age_buckets(tickets, datetime.now()).items()),
+                           support_groups=reports.SUPPORT_GROUPS,
+                           categories=reports.PROBLEM_CATEGORIES,
+                           query_string=request.query_string.decode())
+
+@app.route('/admin/reports/export.csv')
+def admin_reports_export():
+    if 'user_id' not in session or session.get('role') != 'Admin':
+        return redirect(url_for('login'))
+
+    f = reports.parse_filters(request.args, datetime.now())
+
+    conn = get_db_connection()
+    cursor = conn.cursor(dictionary=True)
+    try:
+        tickets = reports.apply_filters(fetch_report_tickets(cursor, f), f)
+    finally:
+        cursor.close()
+        conn.close()
+
+    filename = f"desklogix-report-{f.period}-{datetime.now():%Y%m%d}.csv"
+    return Response(reports.tickets_to_csv(tickets, f), mimetype='text/csv',
+                    headers={'Content-Disposition': f'attachment; filename={filename}'})
+
+if __name__ == '__main__':
+    # Debug mode is off unless FLASK_DEBUG=1 is set in .env
+    app.run(debug=os.getenv('FLASK_DEBUG', '0') == '1')

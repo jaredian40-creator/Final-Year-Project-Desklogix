@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+
+{% block title %}DeskLogix - Active Tickets{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4 mt-2">
+    <h4 class="fw-bold text-dark mb-0">My Active Tickets</h4>
+</div>
+
+<div class="card shadow border-0 rounded-4 overflow-hidden mb-5">
+    <div class="card-body p-0 table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <!-- Header -->
+            <thead style="background-color: #f8f9fa; border-bottom: 2px solid #dee2e6;">
+                <tr class="text-secondary" style="font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.5px;">
+                    <th class="py-3 ps-4" style="width: 10%;">ID</th>
+                    <th class="py-3" style="width: 45%;">Subject</th>
+                    <th class="py-3" style="width: 15%;">Status</th>
+                    <th class="py-3" style="width: 20%;">Reported Date</th>
+                    <th class="py-3 text-center pe-4" style="width: 10%;">Details</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% if tickets %}
+                    {% for t in tickets %}
+                    
+                    <!-- 1. The Visible Row (Clickable) -->
+                    <tr data-bs-toggle="collapse" data-bs-target="#ticket-details-{{ t.id }}" aria-expanded="false" style="cursor: pointer;" class="bg-white">
+                        <td class="fw-bold text-primary ps-4 py-3">#{{ t.id }}</td>
+                        <td class="py-3">
+                            <span class="badge bg-light text-primary border border-primary-subtle px-2 py-1 me-2">{{ t.ticket_type }}</span>
+                            <span class="fw-medium text-dark">{{ t.subject }}</span>
+                        </td>
+                        <td class="py-3">
+                            <span class="badge rounded-pill px-3 py-1 
+                                {% if t.status == 'Pending Assignment' %}bg-warning text-dark
+                                {% elif t.status == 'In Progress' %}bg-primary
+                                {% else %}bg-secondary{% endif %}">
+                                {{ t.status }}
+                            </span>
+                        </td>
+                        <td class="text-muted py-3" style="font-size: 0.95rem;">
+                            {{ t.report_date.strftime('%Y-%m-%d %H:%M') }}
+                        </td>
+                        <td class="text-center pe-4 py-3 text-primary">
+                            <!-- Dropdown Chevron Icon -->
+                            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="currentColor" class="bi bi-chevron-down" viewBox="0 0 16 16">
+                                <path fill-rule="evenodd" d="M1.646 4.646a.5.5 0 0 1 .708 0L8 10.293l5.646-5.647a.5.5 0 0 1 .708.708l-6 6a.5.5 0 0 1-.708 0l-6-6a.5.5 0 0 1 0-.708z"/>
+                            </svg>
+                        </td>
+                    </tr>
+
+                    <!-- 2. The Hidden Accordion Panel -->
+                    <tr id="ticket-details-{{ t.id }}" class="collapse">
+                        <td colspan="5" class="p-0 border-bottom">
+                            <div class="bg-light p-4 shadow-inner" style="box-shadow: inset 0 3px 5px rgba(0,0,0,0.03);">
+                                <div class="row g-4">
+                                    
+                                    <!-- Left Side: Full Description Only -->
+                                    <div class="col-md-7">
+                                        <h6 class="fw-bold text-secondary text-uppercase mb-2" style="font-size: 0.8rem; letter-spacing: 0.5px;">Full Description</h6>
+                                        <p class="text-dark mb-0" style="white-space: pre-wrap; font-size: 0.95rem;">{{ t.description }}</p>
+                                    </div>
+                                    
+                                    <!-- Right Side: Metrics & Actions -->
+                                    <div class="col-md-5">
+                                        <div class="bg-white p-3 rounded-3 border mb-4">
+                                            <div class="d-flex justify-content-between border-bottom pb-2 mb-2">
+                                                <span class="text-muted" style="font-size: 0.9rem;">Target Group:</span>
+                                                <span class="fw-medium text-dark" style="font-size: 0.9rem;">{{ t.assigned_group }}</span>
+                                            </div>
+                                            <div class="d-flex justify-content-between border-bottom pb-2 mb-2">
+                                                <span class="text-muted" style="font-size: 0.9rem;">Technician:</span>
+                                                {% if t.technician_name %}
+                                                    <span class="fw-bold text-primary" style="font-size: 0.9rem;">{{ t.technician_name }}</span>
+                                                {% else %}
+                                                    <span class="text-muted fst-italic" style="font-size: 0.9rem;">Unassigned</span>
+                                                {% endif %}
+                                            </div>
+                                            <div class="d-flex justify-content-between border-bottom pb-2 mb-2">
+                                                <span class="text-muted" style="font-size: 0.9rem;">Assigned Date:</span>
+                                                <span class="text-dark" style="font-size: 0.9rem;">{% if t.assigned_date %}{{ t.assigned_date.strftime('%Y-%m-%d %H:%M') }}{% else %}-{% endif %}</span>
+                                            </div>
+                                            <div class="d-flex justify-content-between">
+                                                <span class="text-muted" style="font-size: 0.9rem;">Duration:</span>
+                                                <span class="text-dark fw-medium" style="font-size: 0.9rem;">
+                                                    {% if t.assigned_date %}
+                                                        {% set days = (t.assigned_date - t.report_date).days %}
+                                                        {% if days <= 1 %}
+                                                            1 day
+                                                        {% else %}
+                                                            {{ days }} days
+                                                        {% endif %}
+                                                    {% else %} - {% endif %}
+                                                </span>
+                                            </div>
+                                        </div>
+
+                                        <!-- Actions -->
+                                        <div class="text-end">
+                                            {% if t.status in ['Pending Assignment', 'In Progress'] %}
+                                            <form action="/cancel_ticket/{{ t.id }}" method="POST" class="m-0">
+                                                <button type="submit" class="btn btn-outline-danger rounded-pill px-4 fw-medium" onclick="return confirm('Are you sure you want to cancel this ticket?');">Cancel Ticket</button>
+                                            </form>
+                                            {% else %}
+                                            <button class="btn btn-light rounded-pill px-4 text-muted fw-medium border" disabled>Ticket Locked</button>
+                                            {% endif %}
+                                        </div>
+                                    </div>
+                                    
+                                </div>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                {% else %}
+                    <!-- Empty State -->
+                    <tr>
+                        <td colspan="5" class="text-center py-5 border-bottom-0">
+                            <div class="py-5">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" fill="#dee2e6" class="bi bi-inbox mb-3" viewBox="0 0 16 16">
+                                  <path d="M4.98 4a.5.5 0 0 0-.39.188L1.54 8H6a.5.5 0 0 1 .5.5 1.5 1.5 0 1 0 3 0A.5.5 0 0 1 10 8h4.46l-3.05-3.812A.5.5 0 0 0 11.02 4H4.98zm-1.17-.437A1.5 1.5 0 0 1 4.98 3h6.04a1.5 1.5 0 0 1 1.17.563l3.7 4.625A.5.5 0 0 1 16 8.5V12a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2V8.5a.5.5 0 0 1 .19-.312l3.7-4.625zM1 8.5V12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8.5h-3.51a2.5 2.5 0 1 1-4.98 0H1z"/>
+                                </svg>
+                                <h4 class="fw-semibold text-secondary">Your queue is clear!</h4>
+                                <p class="text-muted mb-4">You don't have any active issues or requests at the moment.</p>
+                                <a href="/submit" class="btn btn-primary rounded-pill px-4 shadow-sm fw-medium">
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="currentColor" class="bi bi-plus me-1" viewBox="0 0 16 16">
+                                        <path d="M8 4a.5.5 0 0 1 .5.5v3h3a.5.5 0 0 1 0 1h-3v3a.5.5 0 0 1-1 0v-3h-3a.5.5 0 0 1 0-1h3v-3A.5.5 0 0 1 8 4z"/>
+                                    </svg>
+                                    Submit a New Ticket
+                                </a>
+                            </div>
+                        </td>
+                    </tr>
+                {% endif %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

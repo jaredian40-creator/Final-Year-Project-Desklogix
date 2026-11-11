@@ -1,0 +1,215 @@
+{% extends "base.html" %}
+
+{% block title %}DeskLogix - Ticket History{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4 mt-2">
+    <div>
+        <h4 class="fw-bold text-dark mb-1">Ticket History</h4>
+        <p class="text-muted small mb-0">Review past closed and canceled service requests.</p>
+    </div>
+</div>
+
+<!-- Search & Filter Controls -->
+<div class="card shadow-sm border-0 rounded-4 mb-4 p-3 bg-white">
+    <div class="row g-3 align-items-center">
+        <!-- Live Search Input -->
+        <div class="col-md-7 col-lg-8">
+            <div class="input-group">
+                <span class="input-group-text bg-light border-end-0 rounded-start-pill ps-3">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-search text-muted" viewBox="0 0 16 16">
+                        <path d="M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398h-.001c.03.04.062.078.098.115l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.85-3.85a1.007 1.007 0 0 0-.115-.1zM12 6.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0z"/>
+                    </svg>
+                </span>
+                <input type="text" 
+                       id="historySearchInput" 
+                       class="form-control bg-light border-start-0 rounded-end-pill ps-0" 
+                       placeholder="Search by ID, subject, category, or technician..." 
+                       onkeyup="applyHistoryFilters()">
+            </div>
+        </div>
+
+        <!-- Status Filter Dropdown -->
+        <div class="col-md-5 col-lg-4 d-flex gap-2">
+            <select id="statusFilterSelect" class="form-select bg-light rounded-pill" onchange="applyHistoryFilters()">
+                <option value="ALL">All Statuses</option>
+                <option value="Closed">Closed</option>
+                <option value="Cancel">Canceled</option>
+            </select>
+            
+            <button type="button" class="btn btn-outline-secondary rounded-pill px-3 text-nowrap" onclick="resetHistoryFilters()">
+                Reset
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- History Table Card -->
+<div class="card shadow border-0 rounded-4 overflow-hidden mb-5">
+    <div class="card-body p-0 table-responsive">
+        <table class="table table-hover align-middle mb-0" id="historyTable">
+            <thead style="background-color: #f8f9fa; border-bottom: 2px solid #dee2e6;">
+                <tr class="text-secondary" style="font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.5px;">
+                    <th class="py-3 ps-4" style="width: 10%;">ID</th>
+                    <th class="py-3" style="width: 45%;">Subject</th>
+                    <th class="py-3" style="width: 15%;">Final Status</th>
+                    <th class="py-3" style="width: 20%;">Date Closed</th>
+                    <th class="py-3 text-center pe-4" style="width: 10%;">Details</th>
+                </tr>
+            </thead>
+            <tbody id="historyTableBody">
+                {% if tickets %}
+                    {% for t in tickets %}
+                    
+                    <!-- 1. The Visible Row (Clickable) -->
+                    <tr data-bs-toggle="collapse" 
+                        data-bs-target="#ticket-details-{{ t.id }}" 
+                        aria-expanded="false" 
+                        style="cursor: pointer;" 
+                        class="bg-white ticket-row"
+                        data-ticket-id="{{ t.id }}"
+                        data-status="{{ t.status }}"
+                        data-search-content="{{ t.id }} {{ t.ticket_type|lower }} {{ t.subject|lower }} {{ (t.description or '')|lower }} {{ (t.technician_name or '')|lower }}">
+                        
+                        <td class="fw-bold text-secondary ps-4 py-3">#{{ t.id }}</td>
+                        <td class="py-3">
+                            <span class="badge bg-light text-secondary border px-2 py-1 me-2">{{ t.ticket_type }}</span>
+                            <span class="fw-medium text-dark">{{ t.subject }}</span>
+                        </td>
+                        <td class="py-3">
+                            <span class="badge rounded-pill px-3 py-1 
+                                {% if t.status == 'Closed' %}bg-dark
+                                {% elif t.status == 'Cancel' %}bg-danger
+                                {% else %}bg-secondary{% endif %}">
+                                {{ t.status }}
+                            </span>
+                        </td>
+                        <td class="text-muted py-3" style="font-size: 0.95rem;">
+                            {% if t.closed_date %}{{ t.closed_date.strftime('%Y-%m-%d %H:%M') }}{% else %}-{% endif %}
+                        </td>
+                        <td class="text-center pe-4 py-3 text-secondary">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="currentColor" class="bi bi-chevron-down" viewBox="0 0 16 16">
+                                <path fill-rule="evenodd" d="M1.646 4.646a.5.5 0 0 1 .708 0L8 10.293l5.646-5.647a.5.5 0 0 1 .708.708l-6 6a.5.5 0 0 1-.708 0l-6-6a.5.5 0 0 1 0-.708z"/>
+                            </svg>
+                        </td>
+                    </tr>
+
+                    <!-- 2. The Hidden Accordion Panel -->
+                    <tr id="ticket-details-{{ t.id }}" class="collapse ticket-details-row" data-ticket-id="{{ t.id }}">
+                        <td colspan="5" class="p-0 border-bottom">
+                            <div class="bg-light p-4 shadow-inner" style="box-shadow: inset 0 3px 5px rgba(0,0,0,0.03);">
+                                <div class="row g-4">
+                                    
+                                    <div class="col-md-7">
+                                        <h6 class="fw-bold text-secondary text-uppercase mb-2" style="font-size: 0.8rem; letter-spacing: 0.5px;">Full Description</h6>
+                                        <p class="text-dark mb-4" style="white-space: pre-wrap; font-size: 0.95rem;">{{ t.description }}</p>
+                                    </div>
+                                    
+                                    <div class="col-md-5">
+                                        <div class="bg-white p-3 rounded-3 border mb-4">
+                                            <div class="d-flex justify-content-between border-bottom pb-2 mb-2">
+                                                <span class="text-muted" style="font-size: 0.9rem;">Target Group:</span>
+                                                <span class="fw-medium text-dark" style="font-size: 0.9rem;">{{ t.assigned_group }}</span>
+                                            </div>
+                                            <div class="d-flex justify-content-between border-bottom pb-2 mb-2">
+                                                <span class="text-muted" style="font-size: 0.9rem;">Technician:</span>
+                                                <span class="fw-medium text-dark" style="font-size: 0.9rem;">{{ t.technician_name or 'None' }}</span>
+                                            </div>
+                                            <div class="d-flex justify-content-between border-bottom pb-2 mb-2">
+                                                <span class="text-muted" style="font-size: 0.9rem;">Reported:</span>
+                                                <span class="text-dark" style="font-size: 0.9rem;">{{ t.report_date.strftime('%Y-%m-%d %H:%M') if t.report_date else 'N/A' }}</span>
+                                            </div>
+                                            <div class="d-flex justify-content-between">
+                                                <span class="text-muted" style="font-size: 0.9rem;">Finalized:</span>
+                                                <span class="text-dark fw-medium" style="font-size: 0.9rem;">
+                                                    {% if t.closed_date %}{{ t.closed_date.strftime('%Y-%m-%d %H:%M') }}{% else %}-{% endif %}
+                                                </span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    
+                                </div>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+
+                    <!-- Dynamic Row for No Filter Results -->
+                    <tr id="noMatchingResultsRow" style="display: none;">
+                        <td colspan="5" class="text-center py-5">
+                            <div class="py-3">
+                                <h6 class="fw-semibold text-secondary mb-1">No matching tickets found</h6>
+                                <p class="text-muted small mb-0">Try adjusting your search terms or status filter.</p>
+                            </div>
+                        </td>
+                    </tr>
+
+                {% else %}
+                    <!-- Database Empty State -->
+                    <tr>
+                        <td colspan="5" class="text-center py-5 border-bottom-0">
+                            <div class="py-5">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" fill="#dee2e6" class="bi bi-clock-history mb-3" viewBox="0 0 16 16">
+                                  <path d="M8.515 1.019A7 7 0 0 0 8 1V0a8 8 0 0 1 .589.022l-.074.997zm2.004.45a7.003 7.003 0 0 0-.985-.299l.219-.976c.383.086.76.2 1.126.342l-.36.933zm1.37.71a7.01 7.01 0 0 0-.439-.27l.493-.87a8.025 8.025 0 0 1 .979.654l-.615.789a6.996 6.996 0 0 0-.418-.302zm1.834 1.79a6.99 6.99 0 0 0-.653-.796l.724-.69c.27.285.52.59.747.91l-.818.576zm.744 1.352a7.08 7.08 0 0 0-.214-.468l.893-.45a7.976 7.976 0 0 1 .45 1.088l-.95.313a7.023 7.023 0 0 0-.179-.483zm.53 2.507a6.991 6.991 0 0 0-.1-1.025l.985-.17c.067.386.106.778.116 1.17l-1 .025zm-.131 1.538c.033-.17.06-.339.081-.51l.993.123a7.957 7.957 0 0 1-.23 1.155l-.964-.267c.046-.165.086-.332.12-.501zm-.952 2.379c.184-.29.346-.594.486-.908l.914.405c-.16.36-.345.706-.555 1.038l-.845-.535zm-.964 1.205c.122-.122.239-.248.35-.378l.758.653a8.073 8.073 0 0 1-.401.432l-.707-.707z"/>
+                                  <path d="M8 1a7 7 0 1 0 4.95 11.95l.707.707A8.001 8.001 0 1 1 8 0v1z"/>
+                                  <path d="M7.5 3a.5.5 0 0 1 .5.5v5.21l3.248 1.856a.5.5 0 0 1-.496.868l-3.5-2A.5.5 0 0 1 7 9V3.5a.5.5 0 0 1 .5-.5z"/>
+                                </svg>
+                                <h4 class="fw-semibold text-secondary">No History Yet</h4>
+                                <p class="text-muted mb-0">When a ticket is closed or canceled, it will appear here.</p>
+                            </div>
+                        </td>
+                    </tr>
+                {% endif %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+function applyHistoryFilters() {
+    const searchVal = document.getElementById('historySearchInput').value.toLowerCase().trim();
+    const selectedStatus = document.getElementById('statusFilterSelect').value;
+    
+    const rows = document.querySelectorAll('.ticket-row');
+    let visibleCount = 0;
+
+    rows.forEach(row => {
+        const ticketId = row.getAttribute('data-ticket-id');
+        const status = row.getAttribute('data-status');
+        const searchContent = row.getAttribute('data-search-content');
+        const detailsRow = document.querySelector(`.ticket-details-row[data-ticket-id="${ticketId}"]`);
+
+        // Check if row matches search text
+        const matchesSearch = searchVal === '' || searchContent.includes(searchVal);
+        // Check if row matches status selection
+        const matchesStatus = selectedStatus === 'ALL' || status === selectedStatus;
+
+        if (matchesSearch && matchesStatus) {
+            row.style.display = '';
+            visibleCount++;
+        } else {
+            row.style.display = 'none';
+            if (detailsRow) {
+                detailsRow.style.display = 'none'; // Ensure accordion row is hidden
+                // Close accordion if it was open
+                if (detailsRow.classList.contains('show')) {
+                    detailsRow.classList.remove('show');
+                }
+            }
+        }
+    });
+
+    // Handle "No matching results" dynamic row
+    const noResultsRow = document.getElementById('noMatchingResultsRow');
+    if (noResultsRow) {
+        noResultsRow.style.display = (visibleCount === 0 && rows.length > 0) ? '' : 'none';
+    }
+}
+
+function resetHistoryFilters() {
+    document.getElementById('historySearchInput').value = '';
+    document.getElementById('statusFilterSelect').value = 'ALL';
+    applyHistoryFilters();
+}
+</script>
+{% endblock %}
