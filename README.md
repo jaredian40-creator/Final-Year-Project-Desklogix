@@ -4,6 +4,17 @@ An IT help desk ticketing system built with Flask and MySQL. Employees report IT
 
 Built as a Final Year Project.
 
+## Screenshots
+
+**Reports and analytics:** period filters, summary KPIs and the created vs closed trend
+![Reports and analytics overview](screenshots/reports-overview.png)
+
+**Report breakdowns:** top problems detected from ticket text, age of open tickets, support group and technician performance
+![Report breakdowns](screenshots/reports-breakdowns.png)
+
+**Technician workspace:** working a ticket with Smart Solutions suggesting a fix from a similar past ticket
+![Technician workspace](screenshots/technician-workspace.png)
+
 ## Features
 
 ### Employees
