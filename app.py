@@ -712,11 +712,19 @@ def edit_user(target_id):
     
     return redirect(url_for('admin_users'))
 
+def history_redirect(view):
+    """Back to the history log, or to its archived view."""
+    if view == 'archived':
+        return redirect(url_for('admin_ticket_history', view='archived'))
+    return redirect(url_for('admin_ticket_history'))
+
 @app.route('/admin/ticket-history')
 def admin_ticket_history():
     if 'user_id' not in session or session.get('role') != 'Admin':
         return redirect(url_for('login'))
-        
+
+    view = 'archived' if request.args.get('view') == 'archived' else 'active'
+
     conn = get_db_connection()
     cursor = conn.cursor(dictionary=True)
     try:
@@ -730,6 +738,7 @@ def admin_ticket_history():
                 t.assigned_group,
                 t.report_date,
                 t.closed_date,
+                t.is_archived,
                 req.name AS requester_name,
                 req.email AS requester_email,
                 tech.name AS tech_name
@@ -740,12 +749,39 @@ def admin_ticket_history():
             ORDER BY COALESCE(t.closed_date, t.report_date) DESC
         """
         cursor.execute(query)
-        tickets = cursor.fetchall()
+        rows = cursor.fetchall()
     finally:
         cursor.close()
         conn.close()
-    
-    return render_template('admin_ticket_history.html', tickets=tickets)
+
+    # The log shows either the normal history or only the archived tickets
+    archived = [t for t in rows if t.get('is_archived')]
+    tickets = archived if view == 'archived' else [t for t in rows if not t.get('is_archived')]
+
+    return render_template('admin_ticket_history.html', tickets=tickets, view=view,
+                           archived_count=len(archived))
+
+@app.route('/admin/tickets/<int:ticket_id>/restore', methods=['POST'])
+def admin_restore_ticket(ticket_id):
+    if 'user_id' not in session or session.get('role') != 'Admin':
+        return redirect(url_for('login'))
+
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute("UPDATE tickets SET is_archived = 0 WHERE id = %s AND is_archived = 1", (ticket_id,))
+        conn.commit()
+        restored = cursor.rowcount
+    finally:
+        cursor.close()
+        conn.close()
+
+    if restored > 0:
+        flash(f"Ticket #{ticket_id} was restored to the history log.", "success")
+    else:
+        flash(f"Ticket #{ticket_id} is not archived, so there was nothing to restore.", "warning")
+
+    return history_redirect('archived')
 
 @app.route('/admin/tickets/<int:ticket_id>/purge', methods=['POST'])
 def admin_purge_single_ticket(ticket_id):
@@ -761,13 +797,13 @@ def admin_purge_single_ticket(ticket_id):
     finally:
         cursor.close()
         conn.close()
-    
+
     if deleted > 0:
         flash(f"Ticket #{ticket_id} was permanently purged.", "success")
     else:
         flash(f"Unable to purge ticket #{ticket_id}. Active tickets cannot be deleted.", "warning")
-        
-    return redirect(url_for('admin_ticket_history'))
+
+    return history_redirect(request.form.get('view'))
 
 @app.route('/admin/tickets/purge-bulk', methods=['POST'])
 def admin_purge_bulk_tickets():
@@ -781,22 +817,24 @@ def admin_purge_bulk_tickets():
         
     cutoff_date = datetime.now() - timedelta(days=days)
     
+    # Hides old finished tickets from the history log without deleting them
     conn = get_db_connection()
     cursor = conn.cursor()
     try:
         query = """
-            DELETE FROM tickets 
-            WHERE status IN ('Closed', 'Cancel') 
+            UPDATE tickets SET is_archived = 1
+            WHERE status IN ('Closed', 'Cancel')
+              AND is_archived = 0
               AND report_date < %s
         """
         cursor.execute(query, (cutoff_date,))
         conn.commit()
-        deleted_count = cursor.rowcount
+        archived_count = cursor.rowcount
     finally:
         cursor.close()
         conn.close()
-    
-    flash(f"Database optimization complete: Permanently purged {deleted_count} record(s) older than {days} days.", "success")
+
+    flash(f"Maintenance complete: archived {archived_count} record(s) older than {days} days. They are hidden from the history log but still kept in the database.", "success")
     return redirect(url_for('admin_ticket_history'))
 
 def fetch_report_tickets(cursor, f):

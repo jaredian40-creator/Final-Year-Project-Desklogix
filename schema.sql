@@ -36,9 +36,13 @@ CREATE TABLE IF NOT EXISTS tickets (
     report_date    DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     assigned_date  DATETIME NULL,
     closed_date    DATETIME NULL,
+    is_archived    TINYINT(1) NOT NULL DEFAULT 0,  -- 1 = purged from the admin history log (row is kept)
     CONSTRAINT fk_tickets_requester  FOREIGN KEY (requester_id)  REFERENCES users(id),
     CONSTRAINT fk_tickets_technician FOREIGN KEY (technician_id) REFERENCES users(id)
 );
+
+-- Existing database created before the is_archived column? Add it with:
+--      ALTER TABLE tickets ADD COLUMN is_archived TINYINT(1) NOT NULL DEFAULT 0 AFTER closed_date;
 
 -- First admin account: the app has no sign-up page, so create one admin by hand.
 -- 1. Generate a password hash (run inside the project's .venv):

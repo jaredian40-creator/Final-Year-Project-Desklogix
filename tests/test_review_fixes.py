@@ -139,6 +139,13 @@ def test_admin_dashboard_has_no_pending_option(admin_client, fake_db):
     assert 'value="Pending"' not in html
 
 
+@pytest.mark.parametrize('template', ['base.html', 'login.html'])
+def test_bootstrap_icons_stylesheet_is_loaded(template):
+    # Without this stylesheet every "bi bi-..." icon renders as an empty box
+    with open(os.path.join(ROOT, 'templates', template), encoding='utf-8') as fh:
+        assert 'bootstrap-icons' in fh.read()
+
+
 def test_admin_ticket_details_has_no_pending_status(admin_client):
     with open(os.path.join(ROOT, 'templates', 'admin_ticket_details.html'), encoding='utf-8') as fh:
         assert "== 'Pending' " not in fh.read()

@@ -15,19 +15,37 @@
       {% endif %}
     {% endwith %}
     
-    <!-- Page Header & Bulk Purge Card -->
+    <!-- Page Header & Bulk Archive Card -->
     <div class="row align-items-center mb-4 g-3">
         <div class="col-md-6">
             <h3 class="fw-bold mb-1">Master Ticket History Log</h3>
-            <p class="text-muted mb-0">Review past ticket resolutions and maintain system database health.</p>
+            {% if view == 'archived' %}
+            <p class="text-muted mb-0">Archived tickets are hidden from the history log but kept in the database. Restore a ticket to show it in the log again.</p>
+            {% else %}
+            <p class="text-muted mb-0">Review past ticket resolutions and keep the history log tidy.</p>
+            {% endif %}
         </div>
         <div class="col-md-6 text-md-end">
-            <!-- Bulk Purge Retention Tool -->
-            <button class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#bulkPurgeModal">
-                <i class="bi bi-trash3-fill me-1"></i> Bulk Maintenance Purge
+            <!-- Bulk Archive Retention Tool -->
+            <button class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#bulkPurgeModal">
+                <i class="bi bi-archive-fill me-1"></i> Bulk Maintenance Archive
             </button>
         </div>
     </div>
+
+    <!-- History Log / Archived Toggle -->
+    <ul class="nav nav-pills mb-3">
+        <li class="nav-item">
+            <a class="nav-link {% if view != 'archived' %}active{% endif %}" href="{{ url_for('admin_ticket_history') }}">
+                <i class="bi bi-journal-text me-1"></i> History Log
+            </a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link {% if view == 'archived' %}active{% endif %}" href="{{ url_for('admin_ticket_history', view='archived') }}">
+                <i class="bi bi-archive me-1"></i> Archived ({{ archived_count }})
+            </a>
+        </li>
+    </ul>
 
     <!-- Search and Controls -->
     <div class="card shadow-sm border-0 rounded-3 mb-4">
@@ -44,7 +62,7 @@
                     </select>
                 </div>
                 <div class="col-md-4 text-md-end text-muted small">
-                    Total Archived Records: <strong>{{ tickets|length }}</strong>
+                    Total Records: <strong>{{ tickets|length }}</strong>
                 </div>
             </div>
         </div>
@@ -107,6 +125,13 @@
                                         <a href="/admin/tickets/{{ t.id }}" class="btn btn-outline-primary" title="View Full Record">
                                             <i class="bi bi-eye"></i>
                                         </a>
+                                        {% if view == 'archived' %}
+                                        <form action="/admin/tickets/{{ t.id }}/restore" method="POST" class="d-inline">
+                                            <button type="submit" class="btn btn-outline-success rounded-0" title="Restore to History Log">
+                                                <i class="bi bi-arrow-counterclockwise"></i>
+                                            </button>
+                                        </form>
+                                        {% endif %}
                                         <button class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#singlePurgeModal{{ t.id }}" title="Purge Record">
                                             <i class="bi bi-trash"></i>
                                         </button>
@@ -127,6 +152,7 @@
                                                 <div class="modal-footer border-0">
                                                     <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
                                                     <form action="/admin/tickets/{{ t.id }}/purge" method="POST" class="d-inline">
+                                                        <input type="hidden" name="view" value="{{ view }}">
                                                         <button type="submit" class="btn btn-danger">Permanently Purge</button>
                                                     </form>
                                                 </div>
@@ -139,7 +165,7 @@
                         {% else %}
                             <tr>
                                 <td colspan="8" class="text-center py-4 text-muted">
-                                    No archived tickets found in the history log.
+                                    {% if view == 'archived' %}No archived tickets.{% else %}No tickets found in the history log.{% endif %}
                                 </td>
                             </tr>
                         {% endif %}
@@ -150,20 +176,20 @@
     </div>
 </div>
 
-<!-- Bulk Purge Retention Modal -->
+<!-- Bulk Archive Retention Modal -->
 <div class="modal fade" id="bulkPurgeModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
             <form action="/admin/tickets/purge-bulk" method="POST">
                 <div class="modal-header border-0">
-                    <h5 class="modal-title fw-bold text-danger"><i class="bi bi-shield-exclamation me-2"></i> Automated Bulk Maintenance</h5>
+                    <h5 class="modal-title fw-bold"><i class="bi bi-archive me-2"></i> Bulk Maintenance Archive</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
-                    <p class="text-muted small">Select a data retention period. All closed or cancelled tickets older than your chosen threshold will be permanently deleted from the database.</p>
+                    <p class="text-muted small">Select a retention period. All closed or cancelled tickets older than your chosen threshold will be removed from the history log to keep it tidy. They are not deleted: the records stay in the database and still count in Reports and Smart Solutions.</p>
                     
                     <div class="mb-3">
-                        <label for="days" class="form-label fw-semibold">Purge tickets older than:</label>
+                        <label for="days" class="form-label fw-semibold">Archive tickets older than:</label>
                         <select name="days" id="days" class="form-select" required>
                             <option value="30">30 Days (1 Month)</option>
                             <option value="90">90 Days (3 Months)</option>
@@ -175,7 +201,7 @@
                 </div>
                 <div class="modal-footer border-0">
                     <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
-                    <button type="submit" class="btn btn-danger">Execute Maintenance Purge</button>
+                    <button type="submit" class="btn btn-primary">Archive Tickets</button>
                 </div>
             </form>
         </div>
@@ -191,7 +217,7 @@
         const trs = table.getElementsByTagName("tr");
 
         for (let i = 1; i < trs.length; i++) {
-            // Skip the "No archived tickets found" fallback row
+            // Skip the "No tickets found" fallback row
             if (trs[i].cells.length === 1) continue;
 
             const text = trs[i].textContent || trs[i].innerText;

@@ -32,7 +32,7 @@ Built as a Final Year Project.
 ### Administrators
 - Live overview of every open ticket, with how long each has been open
 - User management: create accounts (with password strength rules), edit profiles, activate or deactivate accounts, reset passwords
-- Ticket history with permanent purge of old closed tickets
+- Ticket history with a bulk maintenance archive that hides old closed tickets (hidden from the log but kept in the database for reports), plus permanent deletion of a single ticket
 - **Reports and analytics**
   - Filter by this week, month, year, all time or a custom date range, plus support group, ticket type and problem category
   - Summary cards: tickets created, closed, open now, average time to assign, average resolution time, cancel rate
