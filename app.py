@@ -389,6 +389,44 @@ def update_solution(ticket_id):
     return redirect(url_for('tech_workspace'))
 
 
+@app.route('/tech/tickets/release/<int:ticket_id>', methods=['POST'])
+def release_ticket(ticket_id):
+    """Hands an In Progress ticket back to the group's unassigned pool so another technician can take it."""
+    if 'user_id' not in session or session.get('role') != 'Technician':
+        return redirect(url_for('login'))
+
+    reason = request.form.get('release_reason', '').strip()
+    if not reason:
+        flash(f'Please give a reason for releasing Ticket #{ticket_id} so the next technician knows why.', 'warning')
+        return redirect(url_for('tech_workspace'))
+
+    # Keep the work done so far and add the release note to the internal remarks
+    note = f"[Released by {session.get('name', 'technician')} on {datetime.now():%Y-%m-%d %H:%M}] {reason}"
+    remarks = request.form.get('remarks', '').strip()
+    remarks = f"{remarks}\n{note}" if remarks else note
+
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute("""
+            UPDATE tickets
+            SET technician_id = NULL, status = 'Pending Assignment', assigned_date = NULL,
+                solution = COALESCE(%s, solution), remarks = %s
+            WHERE id = %s AND technician_id = %s AND status = 'In Progress'
+        """, (request.form.get('solution'), remarks, ticket_id, session['user_id']))
+        conn.commit()
+        released = cursor.rowcount > 0
+    finally:
+        cursor.close()
+        conn.close()
+
+    if not released:
+        flash(f'Ticket #{ticket_id} could not be released. It may no longer be in your workspace.', 'danger')
+    else:
+        flash(f'Ticket #{ticket_id} was released back to the unassigned pool for another technician to take.', 'success')
+    return redirect(url_for('tech_workspace'))
+
+
 @app.route('/tech/tickets/close/<int:ticket_id>', methods=['POST'])
 def close_ticket(ticket_id):
     if 'user_id' not in session or session.get('role') != 'Technician':

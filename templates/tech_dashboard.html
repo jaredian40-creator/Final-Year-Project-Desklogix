@@ -64,6 +64,13 @@
                         <td class="py-3">
                             <span class="fw-bold text-dark d-block">{{ t.subject }}</span>
                             <span class="badge bg-secondary bg-opacity-10 text-secondary border rounded-pill px-2 py-0" style="font-size: 0.75rem;">{{ t.ticket_type or 'General' }}</span>
+                            {% if t.remarks and '[Released by' in t.remarks %}
+                                <span class="badge bg-warning text-dark rounded-pill px-2 py-0" style="font-size: 0.75rem;">
+                                    <i class="bi bi-box-arrow-left me-1"></i>Released
+                                </span>
+                                {% set note = t.remarks.split('[Released by')[-1].split(']', 1) %}
+                                <div class="text-muted small mt-1">Released by{{ note[0] }}: {{ note[1]|trim if note|length > 1 }}</div>
+                            {% endif %}
                         </td>
                         <td class="py-3" style="max-width: 280px;">
                             <span class="text-muted small d-block text-truncate" title="{{ t.description }}">{{ t.description }}</span>
