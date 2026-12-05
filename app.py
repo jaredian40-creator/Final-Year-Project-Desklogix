@@ -63,6 +63,15 @@ def format_time_open(report_date):
     else:
         return f"{minutes}m open"
 
+# Open tickets older than this are flagged on the admin Overview page
+OVERDUE_DAYS = 7
+
+def is_overdue(report_date, now=None):
+    """True when a ticket has been waiting longer than OVERDUE_DAYS."""
+    if not report_date:
+        return False
+    return ((now or datetime.now()) - report_date) > timedelta(days=OVERDUE_DAYS)
+
 # SMTP Server Configuration loaded securely from .env
 SMTP_SERVER = os.getenv('SMTP_SERVER', 'smtp.gmail.com')
 SMTP_PORT = int(os.getenv('SMTP_PORT', 587))
@@ -556,11 +565,14 @@ def admin_dashboard():
         
         for ticket in tickets:
             ticket['time_open'] = format_time_open(ticket['report_date'])
+            ticket['overdue'] = is_overdue(ticket['report_date'])
     finally:
         cursor.close()
         conn.close()
     
-    return render_template('admin_dashboard.html', tickets=tickets)
+    overdue = [t for t in tickets if t['overdue']]
+    return render_template('admin_dashboard.html', tickets=tickets, overdue=overdue,
+                           overdue_days=OVERDUE_DAYS)
 
 @app.route('/admin/tickets/<int:ticket_id>')
 def admin_ticket_details(ticket_id):
