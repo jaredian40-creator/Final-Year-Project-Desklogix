@@ -3,8 +3,6 @@ import mysql.connector
 from werkzeug.security import generate_password_hash, check_password_hash
 import re
 from datetime import datetime, timedelta
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.metrics.pairwise import cosine_similarity
 import smtplib
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
@@ -12,6 +10,7 @@ import os
 import secrets
 from dotenv import load_dotenv
 import reports
+from smart_solutions import rank_similar_tickets
 
 # Load environment variables from .env file
 load_dotenv()
@@ -544,29 +543,7 @@ def get_smart_solutions(ticket_id):
         if not past_tickets:
             return jsonify([])
 
-        past_texts = []
-        for t in past_tickets:
-            t_sub = t.get('subject') or ''
-            t_desc = t.get('description') or ''
-            past_texts.append(f"{t_sub} {t_desc}")
-
-        # TF-IDF & Cosine Similarity calculation
-        vectorizer = TfidfVectorizer(stop_words='english') 
-        tfidf_matrix = vectorizer.fit_transform([query_text] + past_texts)
-        similarity_scores = cosine_similarity(tfidf_matrix[0:1], tfidf_matrix[1:]).flatten()
-
-        results = []
-        for idx, score in enumerate(similarity_scores):
-            if score > 0.15:  # Minimum 15% similarity threshold
-                results.append({
-                    'id': past_tickets[idx]['id'],
-                    'subject': past_tickets[idx]['subject'],
-                    'solution': past_tickets[idx]['solution'],
-                    'score': round(score * 100, 1)
-                })
-
-        results = sorted(results, key=lambda x: x['score'], reverse=True)[:5]
-        return jsonify(results)
+        return jsonify(rank_similar_tickets(query_text, past_tickets))
 
     finally:
         cursor.close()
