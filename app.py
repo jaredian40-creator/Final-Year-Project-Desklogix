@@ -261,10 +261,14 @@ def submit_ticket():
         return redirect(url_for('login'))
         
     if request.method == 'POST':
-        ticket_type = request.form['ticket_type']
-        assigned_group = request.form['assigned_group']
-        subject = request.form['subject']
-        description = request.form['description']
+        ticket_type = request.form.get('ticket_type', '').strip()
+        assigned_group = request.form.get('assigned_group', '').strip()
+        subject = request.form.get('subject', '').strip()
+        description = request.form.get('description', '').strip()
+
+        # The form already requires every field; this stops blank tickets sent another way
+        if not (ticket_type and assigned_group and subject and description):
+            return redirect(url_for('submit_ticket'))
 
         conn = get_db_connection()
         cursor = conn.cursor()
@@ -381,20 +385,11 @@ def tech_workspace():
             ORDER BY t.report_date DESC
         """, (session['user_id'],))
         active_tickets = cursor.fetchall()
-        
-        # Past solutions for Auto-Solution scanning (closed tickets)
-        cursor.execute("""
-            SELECT id, subject, description, solution, ticket_type
-            FROM tickets
-            WHERE status = 'Closed' AND solution IS NOT NULL AND solution != ''
-            ORDER BY COALESCE(closed_date, report_date) DESC
-        """)
-        past_solutions = cursor.fetchall()
     finally:
         cursor.close()
         conn.close()
-    
-    return render_template('tech_workspace.html', active_tickets=active_tickets, past_solutions=past_solutions, current_user=current_user)
+
+    return render_template('tech_workspace.html', active_tickets=active_tickets, current_user=current_user)
 
 
 @app.route('/tech/tickets/update_solution/<int:ticket_id>', methods=['POST'])
@@ -886,7 +881,7 @@ def admin_purge_bulk_tickets():
             UPDATE tickets SET is_archived = 1
             WHERE status IN ('Closed', 'Cancel')
               AND is_archived = 0
-              AND report_date < %s
+              AND COALESCE(closed_date, report_date) < %s
         """
         cursor.execute(query, (cutoff_date,))
         conn.commit()

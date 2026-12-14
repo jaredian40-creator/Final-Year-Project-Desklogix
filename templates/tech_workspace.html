@@ -329,6 +329,16 @@ function applySolution(text) {
     }
 }
 
+// Past tickets are written by users, so their text is escaped before it goes into the page
+function escapeHtml(text) {
+    const div = document.createElement('div');
+    div.textContent = text ?? '';
+    return div.innerHTML.replace(/"/g, '&quot;');
+}
+
+// Suggestions currently shown, so "Use This Fix" can copy the solution by position
+let currentSuggestions = [];
+
 // Fetch NLP-powered suggestions for the specific ticket
 async function loadSmartSolutions(ticketId) {
     const solutionsList = document.getElementById('solutionsList');
@@ -343,19 +353,20 @@ async function loadSmartSolutions(ticketId) {
             return;
         }
 
-        solutionsList.innerHTML = data.map(ps => `
+        currentSuggestions = data;
+        solutionsList.innerHTML = data.map((ps, i) => `
             <div class="past-solution-item p-3 border rounded-3 mb-2 bg-light bg-opacity-50">
                 <div class="d-flex justify-content-between align-items-start mb-1">
-                    <span class="fw-bold text-dark small text-truncate" style="max-width: 130px;" title="${ps.subject}">${ps.subject}</span>
+                    <span class="fw-bold text-dark small text-truncate" style="max-width: 130px;" title="${escapeHtml(ps.subject)}">${escapeHtml(ps.subject)}</span>
                     <span class="badge bg-success bg-opacity-10 text-success" style="font-size: 0.7rem;">${ps.score}% Match</span>
                 </div>
                 <p class="text-muted small mb-2 text-truncate-2" style="font-size: 0.8rem; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">
-                    ${ps.solution}
+                    ${escapeHtml(ps.solution)}
                 </p>
-                <button type="button" 
-                        class="btn btn-sm btn-light border rounded-pill px-3 py-0 text-primary fw-medium" 
-                        style="font-size: 0.75rem;" 
-                        onclick="applySolution(\`${ps.solution.replace(/`/g, '\\`')}\`)">
+                <button type="button"
+                        class="btn btn-sm btn-light border rounded-pill px-3 py-0 text-primary fw-medium"
+                        style="font-size: 0.75rem;"
+                        onclick="applySolution(currentSuggestions[${i}].solution)">
                     &crarr; Use This Fix
                 </button>
             </div>
