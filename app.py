@@ -62,6 +62,18 @@ def format_time_open(report_date):
     else:
         return f"{minutes}m open"
 
+@app.template_filter('duration')
+def format_duration(start, end):
+    """Time between two dates as "2 hr 10 min", or "1 day 3 hr" from one day up. None if a date is missing."""
+    if not start or not end or end < start:
+        return None
+    delta = end - start
+    hours, remainder = divmod(delta.seconds, 3600)
+    minutes = remainder // 60
+    if delta.days > 0:
+        return f"{delta.days} day{'s' if delta.days != 1 else ''} {hours} hr"
+    return f"{hours} hr {minutes} min"
+
 # Open tickets older than this are flagged on the admin Overview page
 OVERDUE_DAYS = 7
 
@@ -298,13 +310,27 @@ def tech_dashboard():
     
     return render_template('tech_dashboard.html', tickets=tickets, current_user=current_user)
 
+_RELEASE_NOTE = re.compile(r'\[Released by (.+?) on \d{4}-\d{2}-\d{2} \d{2}:\d{2}\]')
+
+def add_accept_note(remarks, tech_name, now):
+    """Remarks with an "Accepted by" line added, or None if the ticket was never released.
+
+    "Accepted again by" is used when the technician takes back a ticket they released themselves.
+    """
+    releases = _RELEASE_NOTE.findall(remarks or '')
+    if not releases:
+        return None
+    verb = 'Accepted again by' if releases[-1] == tech_name else 'Accepted by'
+    return f"{remarks}\n[{verb} {tech_name} on {now:%Y-%m-%d %H:%M}]"
+
+
 @app.route('/tech/tickets/accept/<int:ticket_id>', methods=['POST'])
 def accept_ticket(ticket_id):
     if 'user_id' not in session or session.get('role') != 'Technician':
         return redirect(url_for('login'))
         
     conn = get_db_connection()
-    cursor = conn.cursor()
+    cursor = conn.cursor(dictionary=True)
     try:
         # Only unassigned tickets from the technician's own support group can be accepted
         cursor.execute("""
@@ -313,8 +339,16 @@ def accept_ticket(ticket_id):
             WHERE id = %s AND status = 'Pending Assignment'
               AND assigned_group = (SELECT department FROM users WHERE id = %s)
         """, (session['user_id'], ticket_id, session['user_id']))
-        conn.commit()
         accepted = cursor.rowcount > 0
+
+        # A ticket that was released before gets a note saying who took it over
+        if accepted:
+            cursor.execute("SELECT remarks FROM tickets WHERE id = %s", (ticket_id,))
+            row = cursor.fetchone()
+            remarks = add_accept_note(row['remarks'] if row else None, session.get('name', 'technician'), datetime.now())
+            if remarks:
+                cursor.execute("UPDATE tickets SET remarks = %s WHERE id = %s", (remarks, ticket_id))
+        conn.commit()
     finally:
         cursor.close()
         conn.close()

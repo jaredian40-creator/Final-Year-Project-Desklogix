@@ -1,5 +1,6 @@
 """Regression tests for the issues found in the pre-push code review."""
 import os
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -149,3 +150,71 @@ def test_bootstrap_icons_stylesheet_is_loaded(template):
 def test_admin_ticket_details_has_no_pending_status(admin_client):
     with open(os.path.join(ROOT, 'templates', 'admin_ticket_details.html'), encoding='utf-8') as fh:
         assert "== 'Pending' " not in fh.read()
+
+
+def test_tech_history_group_filter_uses_real_support_groups(client, fake_db):
+    login_as(client, 'Technician', user_id=7)
+    html = client.get('/tech/history').get_data(as_text=True)
+    for group in ('Software support', 'Hardware support', 'Infrastructure support', 'ERP support'):
+        assert f'<option value="{group}">' in html
+    for old in ('IT Support', 'Network & Security', 'Software Systems'):
+        assert old not in html
+
+
+# --- Durations in the technician history pop-up (same format as Figure 3.16) ---
+
+@pytest.mark.parametrize('minutes, expected', [
+    (25, '0 hr 25 min'),
+    (130, '2 hr 10 min'),
+    (205, '3 hr 25 min'),
+    (60 * 24 + 180, '1 day 3 hr'),
+    (60 * 24 * 2 + 5, '2 days 0 hr'),
+])
+def test_format_duration(minutes, expected):
+    start = datetime(2026, 11, 9, 9, 10)
+    assert desklogix.format_duration(start, start + timedelta(minutes=minutes)) == expected
+
+
+def test_format_duration_missing_or_reversed_dates():
+    now = datetime(2026, 11, 9, 9, 10)
+    assert desklogix.format_duration(None, now) is None
+    assert desklogix.format_duration(now, None) is None
+    assert desklogix.format_duration(now, now - timedelta(minutes=5)) is None
+
+
+def test_tech_history_popup_shows_hours_and_minutes(client, fake_db):
+    login_as(client, 'Technician', user_id=7)
+    reported = datetime(2026, 11, 9, 9, 10)
+    fake_db.rows = [{
+        'id': 10, 'subject': 'Monitor flickering', 'ticket_type': 'Issue', 'status': 'Closed',
+        'assigned_group': 'Hardware support', 'description': 'Flickers', 'solution': 'New HDMI cable',
+        'remarks': None, 'report_date': reported, 'assigned_date': reported + timedelta(minutes=75),
+        'closed_date': reported + timedelta(minutes=205), 'requester_name': 'Kumar Raj',
+        'requester_department': 'Procurement', 'requester_position': 'Officer', 'technician_name': 'Daniel Lee',
+    }]
+    html = client.get('/tech/history').get_data(as_text=True)
+    assert '2 hr 10 min' in html
+    assert '3 hr 25 min' in html
+    assert 'Hours Total' not in html
+
+
+def test_tech_history_popup_cancelled_ticket_has_no_work_duration(client, fake_db):
+    login_as(client, 'Technician', user_id=7)
+    reported = datetime(2026, 11, 9, 9, 10)
+    fake_db.rows = [{
+        'id': 6, 'subject': 'Request a second monitor', 'ticket_type': 'Request', 'status': 'Cancel',
+        'assigned_group': 'Hardware support', 'description': 'x', 'solution': None, 'remarks': None,
+        'report_date': reported, 'assigned_date': None, 'closed_date': reported + timedelta(minutes=40),
+        'requester_name': 'Emp', 'requester_department': None, 'requester_position': None, 'technician_name': None,
+    }]
+    html = client.get('/tech/history').get_data(as_text=True)
+    assert '0 hr 40 min' in html
+    assert 'N/A' in html
+
+
+def test_tech_history_solution_has_no_extra_spaces(client, fake_db):
+    # The solution box keeps line breaks (pre-wrap), so the template must not add its own
+    login_as(client, 'Technician', user_id=7)
+    fake_db.rows = [make_ticket(id=12, status='Closed', solution='Open Excel in Safe Mode', remarks='')]
+    html = client.get('/tech/history').get_data(as_text=True)
+    assert 'font-size: 0.95rem;">Open Excel in Safe Mode</div>' in html

@@ -60,7 +60,7 @@ def test_tech_history_work_duration_uses_closed_date(client, fake_db):
     fake_db.rows = [make_ticket(id=1, status='Closed', solution='Replaced toner', remarks='',
                                 assigned_date=datetime(2026, 11, 3, 10), closed_date=datetime(2026, 11, 3, 12))]
     html = client.get('/tech/history').get_data(as_text=True)
-    assert '2 <span class="fs-6 text-muted fw-normal">Hours</span>' in html
+    assert '2 hr 0 min' in html
     assert 'Solution Logged' not in html
     assert '3. Final Status (Closed / Canceled)' in html
 
@@ -73,4 +73,4 @@ def test_tech_history_cancelled_ticket_has_no_work_duration(client, fake_db):
     fake_db.rows = [make_ticket(id=1, status='Cancel', assigned_date=datetime(2026, 11, 3, 10),
                                 closed_date=datetime(2026, 11, 3, 12))]
     html = client.get('/tech/history').get_data(as_text=True)
-    assert 'Hours</span>' not in html.split('Total Lifecycle')[0]
+    assert ' hr ' not in html.split('Total Lifecycle')[0]
